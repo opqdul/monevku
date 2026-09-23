@@ -144,6 +144,7 @@ class RiwayatPage extends StatelessWidget {
                         log: date == null ? null : logsByDate[_dateKey(date)],
                         holiday: date == null ? null : holidaysByDate[_dateKey(date)],
                         isToday: date != null && _sameDay(date, today),
+                        isPast: date != null && date.isBefore(today),
                         onTap: date == null
                             ? null
                             : () => _openDayDetail(
@@ -161,8 +162,8 @@ class RiwayatPage extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          'Hijau hadir disetujui, kuning menunggu review atau izin, '
-          'merah tidak hadir atau belum diisi, abu libur.',
+          'Hijau hadir dan sudah disetujui, kuning menunggu review, '
+          'merah tidak hadir atau terlewat, abu libur.',
           style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
@@ -228,6 +229,7 @@ class _DayCell extends StatelessWidget {
     required this.log,
     required this.holiday,
     required this.isToday,
+    required this.isPast,
     this.onTap,
   });
 
@@ -237,11 +239,11 @@ class _DayCell extends StatelessWidget {
   final DailyLog? log;
   final Holiday? holiday;
   final bool isToday;
+  final bool isPast;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final pastel = context.pastel;
     final scheme = Theme.of(context).colorScheme;
 
     if (date == null || !inPeriod) {
@@ -249,17 +251,22 @@ class _DayCell extends StatelessWidget {
     }
 
     final kind = attendance == null ? null : calc.statusToKind(attendance!.status);
-    final approved = attendance?.approvalStatus?.toUpperCase() == 'APPROVED';
+    final review = attendance?.approvalStatus?.toUpperCase();
+    final approved = review == 'APPROVED';
 
-    final (background, foreground) = switch (kind) {
-      calc.DayKind.present => (pastel.mint, pastel.onMint),
-      calc.DayKind.leave => (pastel.pink, pastel.onPink),
-      calc.DayKind.absent => (pastel.softDanger, pastel.onSoftDanger),
-      calc.DayKind.unknown => (pastel.neutral, pastel.onNeutral),
-      null => log != null
-          ? (pastel.mango, pastel.onMango)
-          : (pastel.neutral, pastel.onNeutral),
-    };
+    final tone = calc.CalendarDay.tone(
+      kind: kind,
+      approvalApproved: approved,
+      approvalRejected: review == 'REJECTED',
+      hasLog: log != null,
+      isHoliday: holiday != null,
+      isWeekend:
+          date!.weekday == DateTime.saturday || date!.weekday == DateTime.sunday,
+      isPast: isPast,
+    );
+
+    // Hari yang belum berjalan tidak diberi lingkaran supaya kalender tidak penuh.
+    final (background: Color? background, :foreground) = context.calendarColors(tone);
 
     return InkWell(
       onTap: onTap,

@@ -233,6 +233,47 @@ DayKind statusToKind(String? status) {
   }
 }
 
+/// Nada warna sel kalender riwayat.
+///
+/// Dipisah dari tampilan supaya keputusannya bisa diuji: kehadiran yang belum
+/// direview mentor tidak boleh tampil sebagai hijau.
+enum CalendarTone { approved, pending, leave, missed, off, upcoming }
+
+class CalendarDay {
+  const CalendarDay._();
+
+  static CalendarTone tone({
+    required DayKind? kind,
+    required bool approvalApproved,
+    required bool approvalRejected,
+    required bool hasLog,
+    required bool isHoliday,
+    required bool isWeekend,
+    required bool isPast,
+  }) {
+    // Tanpa kehadiran dan tanpa laporan: libur, hari yang terlewat, atau hari
+    // yang belum berjalan.
+    if (kind == null && !hasLog) {
+      if (isHoliday || isWeekend) return CalendarTone.off;
+      return isPast ? CalendarTone.missed : CalendarTone.upcoming;
+    }
+
+    switch (kind) {
+      case DayKind.present:
+        if (approvalApproved) return CalendarTone.approved;
+        if (approvalRejected) return CalendarTone.missed;
+        return CalendarTone.pending;
+      case DayKind.leave:
+        return CalendarTone.leave;
+      case DayKind.absent:
+        return CalendarTone.missed;
+      case DayKind.unknown:
+      case null:
+        return CalendarTone.pending;
+    }
+  }
+}
+
 /// Alasan pengingat logbook dikirim atau tidak. Dipisah dari worker supaya
 /// keputusannya bisa diuji tanpa menunggu jam tertentu.
 enum ReminderDecision { send, wrongHour, alreadyReminded, offDay, alreadyFilled }

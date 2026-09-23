@@ -51,31 +51,52 @@ jobs:
             echo "::warning::Secret MONEVKU_KEYSTORE_BASE64 belum diisi, APK memakai kunci debug."
           fi
 
-      - name: Bangun APK rilis
+      - name: Bangun APK universal
         env:
           MONEVKU_KEYSTORE_PASSWORD: ${{ secrets.MONEVKU_KEYSTORE_PASSWORD }}
           MONEVKU_KEY_ALIAS: ${{ secrets.MONEVKU_KEY_ALIAS }}
           MONEVKU_KEY_PASSWORD: ${{ secrets.MONEVKU_KEY_PASSWORD }}
         run: flutter build apk --release
 
+      - name: Bangun APK per arsitektur
+        env:
+          MONEVKU_KEYSTORE_PASSWORD: ${{ secrets.MONEVKU_KEYSTORE_PASSWORD }}
+          MONEVKU_KEY_ALIAS: ${{ secrets.MONEVKU_KEY_ALIAS }}
+          MONEVKU_KEY_PASSWORD: ${{ secrets.MONEVKU_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi
+
+      - name: Beri nama berkas rilis
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+             "dist/MonevKu-${VERSION}-universal.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+             "dist/MonevKu-${VERSION}-arm64-v8a.apk"
+          ls -lh dist
+
       - name: Simpan APK sebagai artifact
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
-          name: monevku-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: monevku-apk
+          path: dist/*.apk
           if-no-files-found: error
 
       - name: Terbitkan Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: dist/*.apk
           name: MonevKu ${{ github.ref_name }}
           generate_release_notes: true
           body: |
             APK rilis MonevKu ${{ github.ref_name }}, dibangun otomatis oleh GitHub Actions.
 
-            Pasang di Android 7.0 ke atas. Aplikasi ini hanya membaca data akun
-            MagangHub, semua pengisian logbook, izin, dan pengajuan uang saku tetap
-            dilakukan di situs resmi.
+            Pilih salah satu:
+            - **arm64-v8a**: untuk hampir semua ponsel Android keluaran 2017 ke atas, ukurannya lebih kecil.
+            - **universal**: cadangan kalau perangkat tujuan tidak mendukung arm64-v8a.
+
+            Pasang di Android 7.0 ke atas. Aplikasi ini hanya membaca data akun MagangHub,
+            semua pengisian logbook, izin, dan pengajuan uang saku tetap dilakukan di
+            situs resmi.

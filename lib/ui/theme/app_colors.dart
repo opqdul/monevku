@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/calc.dart' show CalendarTone;
+
 /// Palet pastel cerah.
 ///
 /// Aturan: pastel hanya untuk latar. Teks di atas pastel selalu versi gelap dari
@@ -163,6 +165,29 @@ class PastelPalette extends ThemeExtension<PastelPalette> {
 
 extension PastelPaletteX on BuildContext {
   PastelPalette get pastel => Theme.of(this).extension<PastelPalette>()!;
+
+  /// Warna lingkaran tanggal di kalender riwayat.
+  ///
+  /// Hijau hanya untuk kehadiran yang sudah disetujui mentor. Kehadiran yang
+  /// masih menunggu review memakai kuning, dan yang ditolak memakai merah.
+  ({Color? background, Color foreground}) calendarColors(CalendarTone tone) {
+    final palette = pastel;
+    final scheme = Theme.of(this).colorScheme;
+    return switch (tone) {
+      CalendarTone.approved => (background: palette.mint, foreground: palette.onMint),
+      CalendarTone.pending => (background: palette.mango, foreground: palette.onMango),
+      CalendarTone.leave => (background: palette.pink, foreground: palette.onPink),
+      CalendarTone.missed => (
+          background: palette.softDanger,
+          foreground: palette.onSoftDanger
+        ),
+      CalendarTone.off => (background: palette.neutral, foreground: palette.onNeutral),
+      CalendarTone.upcoming => (
+          background: null,
+          foreground: scheme.onSurfaceVariant
+        ),
+    };
+  }
 }
 
 /// Warna status. Selalu berupa teks berwarna di atas latar netral atau pastel muda,
