@@ -1,7 +1,7 @@
 name: Rilis APK
 
-# Tag seperti v0.1.0 akan membangun APK lalu menerbitkannya sebagai GitHub Release.
-# Menjalankan manual lewat tombol Run workflow hanya menyimpan APK sebagai artifact.
+# Tag seperti v0.1.1 akan membangun APK lalu menerbitkannya sebagai GitHub Release.
+# Menjalankan manual hanya menyimpan APK sebagai artifact.
 on:
   push:
     tags:
@@ -13,8 +13,18 @@ permissions:
 
 jobs:
   build:
-    name: Bangun dan rilis
+    name: Bangun APK ${{ matrix.label }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: universal
+            args: ''
+            output: app-release.apk
+          - label: arm64-v8a
+            args: --split-per-abi
+            output: app-arm64-v8a-release.apk
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
@@ -51,40 +61,41 @@ jobs:
             echo "::warning::Secret MONEVKU_KEYSTORE_BASE64 belum diisi, APK memakai kunci debug."
           fi
 
-      - name: Bangun APK universal
+      - name: Bangun APK
         env:
           MONEVKU_KEYSTORE_PASSWORD: ${{ secrets.MONEVKU_KEYSTORE_PASSWORD }}
           MONEVKU_KEY_ALIAS: ${{ secrets.MONEVKU_KEY_ALIAS }}
           MONEVKU_KEY_PASSWORD: ${{ secrets.MONEVKU_KEY_PASSWORD }}
-        run: flutter build apk --release
+        run: flutter build apk --release ${{ matrix.args }}
 
-      - name: Bangun APK per arsitektur
-        env:
-          MONEVKU_KEYSTORE_PASSWORD: ${{ secrets.MONEVKU_KEYSTORE_PASSWORD }}
-          MONEVKU_KEY_ALIAS: ${{ secrets.MONEVKU_KEY_ALIAS }}
-          MONEVKU_KEY_PASSWORD: ${{ secrets.MONEVKU_KEY_PASSWORD }}
-        run: flutter build apk --release --split-per-abi
-
-      - name: Beri nama berkas rilis
+      - name: Beri nama berkas
         run: |
           VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk \
-             "dist/MonevKu-${VERSION}-universal.apk"
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
-             "dist/MonevKu-${VERSION}-arm64-v8a.apk"
+          cp "build/app/outputs/flutter-apk/${{ matrix.output }}" \
+             "dist/MonevKu-${VERSION}-${{ matrix.label }}.apk"
           ls -lh dist
 
       - name: Simpan APK sebagai artifact
-        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
-          name: monevku-apk
+          name: apk-${{ matrix.label }}
           path: dist/*.apk
           if-no-files-found: error
 
+  release:
+    name: Terbitkan Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil semua APK
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Terbitkan Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
