@@ -76,6 +76,6 @@ jobs:
           body: |
             APK rilis MonevKu ${{ github.ref_name }}, dibangun otomatis oleh GitHub Actions.
 
-            Pasang di Android 8.0 ke atas. Aplikasi ini hanya membaca data akun
+            Pasang di Android 7.0 ke atas. Aplikasi ini hanya membaca data akun
             MagangHub, semua pengisian logbook, izin, dan pengajuan uang saku tetap
             dilakukan di situs resmi.
