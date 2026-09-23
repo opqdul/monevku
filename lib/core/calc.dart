@@ -1,0 +1,256 @@
+/// Logika murni: periode bulanan 21 sampai 20, hari kerja, dan estimasi uang saku.
+library;
+
+class PeriodCalculator {
+  const PeriodCalculator._();
+
+  static int currentIndex(DateTime start, DateTime end, DateTime today) {
+    if (today.isBefore(start)) return 1;
+    var index = 1;
+    var cursor = start;
+    while (cursor.isBefore(today) && !cursor.isAfter(end)) {
+      final next = _addMonths(start, index);
+      if (!today.isBefore(next)) {
+        index += 1;
+        cursor = next;
+      } else {
+        break;
+      }
+    }
+    return index;
+  }
+
+  static (DateTime, DateTime) periodAt(DateTime start, DateTime end, int index) {
+    final periodStart = _addMonths(start, index - 1);
+    final rawEnd = _addMonths(start, index).subtract(const Duration(days: 1));
+    final periodEnd = rawEnd.isAfter(end) ? end : rawEnd;
+    return (periodStart, periodEnd);
+  }
+
+  static (DateTime, DateTime) currentPeriod(DateTime start, DateTime end, DateTime today) {
+    final index = currentIndex(start, end, today);
+    return periodAt(start, end, index);
+  }
+
+  static DateTime _addMonths(DateTime date, int months) {
+    final monthIndex = date.month - 1 + months;
+    final year = date.year + (monthIndex ~/ 12);
+    final month = (monthIndex % 12) + 1;
+    final lastDay = DateTime(year, month + 1, 0).day;
+    final day = date.day > lastDay ? lastDay : date.day;
+    return DateTime(year, month, day);
+  }
+}
+
+class WorkdayCalendar {
+  const WorkdayCalendar._();
+
+  static List<DateTime> workdays({
+    required DateTime start,
+    required DateTime end,
+    required Set<int> offWeekdays,
+    required Set<DateTime> holidays,
+  }) {
+    final result = <DateTime>[];
+    var day = DateTime(start.year, start.month, start.day);
+    final last = DateTime(end.year, end.month, end.day);
+    while (!day.isAfter(last)) {
+      if (!offWeekdays.contains(day.weekday) && !holidays.contains(day)) {
+        result.add(day);
+      }
+      day = day.add(const Duration(days: 1));
+    }
+    return result;
+  }
+
+  static Set<int> parseOffDays(List<String> names) {
+    const map = {
+      'MONDAY': DateTime.monday,
+      'TUESDAY': DateTime.tuesday,
+      'WEDNESDAY': DateTime.wednesday,
+      'THURSDAY': DateTime.thursday,
+      'FRIDAY': DateTime.friday,
+      'SATURDAY': DateTime.saturday,
+      'SUNDAY': DateTime.sunday,
+    };
+    return names
+        .map((name) => map[name.trim().toUpperCase()])
+        .whereType<int>()
+        .toSet();
+  }
+}
+
+enum DayKind { present, leave, absent, unknown }
+
+class AttendanceDay {
+  const AttendanceDay({
+    required this.date,
+    required this.kind,
+    this.approved = false,
+  });
+
+  final DateTime date;
+  final DayKind kind;
+  final bool approved;
+}
+
+const paidLeaveQuotaPerPeriod = 3;
+
+class StipendBreakdown {
+  const StipendBreakdown({
+    required this.dailyRate,
+    required this.workdaysInPeriod,
+    required this.workdaysElapsed,
+    required this.presentDays,
+    required this.paidLeaveDays,
+    required this.unpaidLeaveDays,
+    required this.absentDays,
+    required this.realized,
+    required this.projection,
+  });
+
+  final int dailyRate;
+  final int workdaysInPeriod;
+  final int workdaysElapsed;
+  final int presentDays;
+  final int paidLeaveDays;
+  final int unpaidLeaveDays;
+  final int absentDays;
+  final int realized;
+  final int projection;
+}
+
+class StipendCalculator {
+  const StipendCalculator._();
+
+  static StipendBreakdown compute({
+    required int umk,
+    required DateTime periodStart,
+    required DateTime periodEnd,
+    required DateTime today,
+    required Set<int> offWeekdays,
+    required Set<DateTime> holidays,
+    required List<AttendanceDay> attendance,
+  }) {
+    final workdays = WorkdayCalendar.workdays(
+      start: periodStart,
+      end: periodEnd,
+      offWeekdays: offWeekdays,
+      holidays: holidays,
+    );
+    final total = workdays.length;
+    if (total == 0) {
+      return const StipendBreakdown(
+        dailyRate: 0,
+        workdaysInPeriod: 0,
+        workdaysElapsed: 0,
+        presentDays: 0,
+        paidLeaveDays: 0,
+        unpaidLeaveDays: 0,
+        absentDays: 0,
+        realized: 0,
+        projection: 0,
+      );
+    }
+
+    final byDate = {
+      for (final day in attendance) _dateKey(day.date): day,
+    };
+
+    var present = 0;
+    var paidLeave = 0;
+    var unpaidLeave = 0;
+    var absent = 0;
+    var paidDaysElapsed = 0;
+    var elapsed = 0;
+
+    for (final day in workdays) {
+      final isElapsed = !day.isAfter(today);
+      if (isElapsed) elapsed += 1;
+      final record = byDate[_dateKey(day)];
+      switch (record?.kind) {
+        case DayKind.present:
+          present += 1;
+          if (isElapsed) paidDaysElapsed += 1;
+        case DayKind.leave:
+          if (paidLeave < paidLeaveQuotaPerPeriod) {
+            paidLeave += 1;
+            if (isElapsed) paidDaysElapsed += 1;
+          } else {
+            unpaidLeave += 1;
+          }
+        case DayKind.absent:
+          absent += 1;
+        default:
+          break;
+      }
+    }
+
+    return StipendBreakdown(
+      dailyRate: umk ~/ total,
+      workdaysInPeriod: total,
+      workdaysElapsed: elapsed,
+      presentDays: present,
+      paidLeaveDays: paidLeave,
+      unpaidLeaveDays: unpaidLeave,
+      absentDays: absent,
+      realized: umk * paidDaysElapsed ~/ total,
+      projection: umk,
+    );
+  }
+
+  static String _dateKey(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}
+
+class UmkDefaults {
+  const UmkDefaults._();
+
+  static const kotaBogorCode = '3271';
+  static const kotaBogorAmount = 5437203;
+
+  static int? forRegency(String? code) =>
+      code == kotaBogorCode ? kotaBogorAmount : null;
+}
+
+DayKind statusToKind(String? status) {
+  switch (status?.toUpperCase()) {
+    case 'PRESENT':
+    case 'HADIR':
+      return DayKind.present;
+    case 'LEAVE':
+    case 'PERMISSION':
+    case 'IZIN':
+    case 'SICK':
+    case 'SAKIT':
+      return DayKind.leave;
+    case 'ABSENT':
+    case 'ALPA':
+    case 'TIDAK_HADIR':
+      return DayKind.absent;
+    default:
+      return DayKind.unknown;
+  }
+}
+
+/// Alasan pengingat logbook dikirim atau tidak. Dipisah dari worker supaya
+/// keputusannya bisa diuji tanpa menunggu jam tertentu.
+enum ReminderDecision { send, wrongHour, alreadyReminded, offDay, alreadyFilled }
+
+class LogbookReminder {
+  const LogbookReminder._();
+
+  static ReminderDecision decide({
+    required int nowHour,
+    required int reminderHour,
+    required bool alreadyRemindedToday,
+    required bool offDay,
+    required bool hasLogToday,
+  }) {
+    if (nowHour != reminderHour) return ReminderDecision.wrongHour;
+    if (alreadyRemindedToday) return ReminderDecision.alreadyReminded;
+    if (offDay) return ReminderDecision.offDay;
+    if (hasLogToday) return ReminderDecision.alreadyFilled;
+    return ReminderDecision.send;
+  }
+}

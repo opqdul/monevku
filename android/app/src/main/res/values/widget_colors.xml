@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nilai cadangan untuk Android 11 ke bawah. Android 12 ke atas memakai
+         warna dinamis Material You di folder values-v31. -->
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_text">#1F1B18</color>
+    <color name="widget_muted">#6B6470</color>
+    <color name="widget_divider">#F0E9E5</color>
+    <color name="widget_accent">#4F46E5</color>
+    <color name="widget_accent_bg">#E7E4FF</color>
+    <color name="widget_on_accent">#2A2378</color>
+    <color name="widget_chip_bg">#F3EDEA</color>
+
+    <color name="widget_bg_mint">#DFF7F1</color>
+    <color name="widget_bg_mango">#FFF1D8</color>
+    <color name="widget_bg_pink">#FFE4EC</color>
+    <color name="widget_bg_red">#FFE3E3</color>
+    <color name="widget_bg_neutral">#FFFFFF</color>
+
+    <color name="widget_on_mint">#0F5C4C</color>
+    <color name="widget_on_mango">#8A5A12</color>
+    <color name="widget_on_pink">#8C2F52</color>
+    <color name="widget_on_red">#8C2F2F</color>
+</resources>

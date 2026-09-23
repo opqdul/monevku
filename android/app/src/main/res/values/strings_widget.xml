@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MonevKu</string>
+    <string name="widget_placeholder_status">Belum ada data</string>
+    <string name="widget_placeholder_countdown">Buka aplikasi untuk menyinkronkan</string>
+    <string name="widget_placeholder_leave">-</string>
+    <string name="widget_placeholder_stipend">Rp-</string>
+    <string name="widget_placeholder_date">HARI INI</string>
+    <string name="widget_label">Logbook hari ini</string>
+    <string name="widget_label_leave">Izin terpakai</string>
+    <string name="widget_label_stipend">Estimasi uang saku</string>
+    <string name="widget_open_site">Buka situs resmi</string>
+    <string name="widget_description">Status logbook, sisa izin, dan estimasi uang saku</string>
+</resources>

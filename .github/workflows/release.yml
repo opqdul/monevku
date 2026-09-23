@@ -1,0 +1,81 @@
+name: Rilis APK
+
+# Tag seperti v0.1.0 akan membangun APK lalu menerbitkannya sebagai GitHub Release.
+# Menjalankan manual lewat tombol Run workflow hanya menyimpan APK sebagai artifact.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Bangun dan rilis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Siapkan Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Siapkan Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Ambil dependensi
+        run: flutter pub get
+
+      - name: Analisis statis
+        run: flutter analyze
+
+      - name: Jalankan pengujian
+        run: flutter test
+
+      - name: Siapkan keystore rilis
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MONEVKU_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/monevku-release.jks"
+            echo "MONEVKU_KEYSTORE_PATH=$RUNNER_TEMP/monevku-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret MONEVKU_KEYSTORE_BASE64 belum diisi, APK memakai kunci debug."
+          fi
+
+      - name: Bangun APK rilis
+        env:
+          MONEVKU_KEYSTORE_PASSWORD: ${{ secrets.MONEVKU_KEYSTORE_PASSWORD }}
+          MONEVKU_KEY_ALIAS: ${{ secrets.MONEVKU_KEY_ALIAS }}
+          MONEVKU_KEY_PASSWORD: ${{ secrets.MONEVKU_KEY_PASSWORD }}
+        run: flutter build apk --release
+
+      - name: Simpan APK sebagai artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: monevku-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Terbitkan Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/app/outputs/flutter-apk/app-release.apk
+          name: MonevKu ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            APK rilis MonevKu ${{ github.ref_name }}, dibangun otomatis oleh GitHub Actions.
+
+            Pasang di Android 8.0 ke atas. Aplikasi ini hanya membaca data akun
+            MagangHub, semua pengisian logbook, izin, dan pengajuan uang saku tetap
+            dilakukan di situs resmi.
