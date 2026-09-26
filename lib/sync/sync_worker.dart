@@ -9,6 +9,7 @@ import '../core/calc.dart' as calc;
 import '../core/formatters.dart';
 import '../data/api/monev_api.dart';
 import '../data/cache/cache_store.dart';
+import '../data/local/app_settings.dart';
 import '../data/monitor_repository.dart';
 import '../widget/home_widget_service.dart';
 import '../widget/widget_payload.dart';
@@ -41,13 +42,23 @@ void callbackDispatcher() {
       debugPrint('[worker] api siap');
 
       if (!await api.refresh()) {
-        // Sesi tidak bisa diperpanjang, jadi data tidak bisa diambil. Alasannya
-        // disimpan supaya kelihatan di halaman Akun, tidak hilang diam-diam.
+        // Sesi tidak bisa diperpanjang, jadi data tidak bisa diambil. Pengguna
+        // diberi tahu sekali sehari supaya tidak mengira pemantauan masih jalan.
         debugPrint('[worker] sesi tidak bisa diperpanjang');
         await prefs.setString(
           backgroundWorkerErrorKey,
           'Sesi berakhir, buka aplikasi untuk masuk lagi',
         );
+        final todayKey = calc.dateKey(DateTime.now());
+        if (calc.shouldNotifySessionExpired(
+          lastNoticeDate: prefs.getString(lastSessionNoticeKey),
+          todayKey: todayKey,
+        )) {
+          await NotificationService.instance.showStatusChange(
+            'Sesi berakhir. Buka aplikasi untuk masuk lagi supaya pemantauan lanjut.',
+          );
+          await prefs.setString(lastSessionNoticeKey, todayKey);
+        }
         return true;
       }
       debugPrint('[worker] sesi tersegarkan');
@@ -91,6 +102,7 @@ void callbackDispatcher() {
         attendance: attendance,
         holidays: holidays,
         now: now,
+        umkManual: await AppSettings.umkOverride(),
       );
       await HomeWidgetService.push(payload.toMap());
       await prefs.setString(lastBackgroundSyncKey, now.toIso8601String());

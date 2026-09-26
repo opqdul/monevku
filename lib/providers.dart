@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/calc.dart';
 import 'core/formatters.dart';
 import 'data/api/monev_api.dart';
+import 'data/local/app_settings.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/cache/cache_store.dart';
 import 'data/local/read_store.dart';
@@ -115,7 +116,10 @@ class BerandaState {
   final List<Announcement> announcements;
   final Set<int> readIds;
   final ClaimsReadiness? readiness;
-  final StipendBreakdown? stipend;
+
+  /// Hitungan periode selalu ada. Angka uangnya bernilai nol selama acuan UMK
+  /// belum diatur, tetapi jumlah hari kerja tetap terisi.
+  final StipendBreakdown stipend;
   final int? umk;
   final DateTime periodStart;
   final DateTime periodEnd;
@@ -204,7 +208,13 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
 
     _serverOffset = serverTime.difference(DateTime.now().toUtc());
 
-    final umk = UmkDefaults.forRegency(profile.regencyCode);
+    final umkManual = await AppSettings.umkOverride();
+    final umk = UmkDefaults.resolve(
+      manual: umkManual,
+      code: profile.regencyCode,
+      provinceCode: profile.provinceCode,
+      regencyName: profile.regencyName,
+    );
     final offDays = WorkdayCalendar.parseOffDays(profile.offDays);
     final holidayDates = holidays
         .map((holiday) => DateTime(holiday.date.year, holiday.date.month, holiday.date.day))
@@ -220,17 +230,15 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
     final todayKey = _dateKey(today);
     final todayLog = logs.where((log) => _dateKey(log.date) == todayKey).firstOrNull;
 
-    final breakdown = umk == null
-        ? null
-        : StipendCalculator.compute(
-            umk: umk,
-            periodStart: period.$1,
-            periodEnd: period.$2,
-            today: today,
-            offWeekdays: offDays,
-            holidays: holidayDates,
-            attendance: attendanceDays,
-          );
+    final breakdown = StipendCalculator.compute(
+      umk: umk,
+      periodStart: period.$1,
+      periodEnd: period.$2,
+      today: today,
+      offWeekdays: offDays,
+      holidays: holidayDates,
+      attendance: attendanceDays,
+    );
 
     final leaveUsed = attendanceDays
         .where((day) => !day.date.isAfter(today) && day.kind == DayKind.leave)
@@ -241,16 +249,13 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
         .add(const Duration(days: 1));
 
     final sortedAnnouncements = [...announcements]..sort((a, b) => b.id.compareTo(a.id));
-    final notReported = breakdown == null
-        ? 0
-        : (breakdown.workdaysElapsed -
-                breakdown.presentDays -
-                breakdown.paidLeaveDays -
-                breakdown.unpaidLeaveDays -
-                breakdown.absentDays)
-            .clamp(0, 999);
-    final paidDays =
-        breakdown == null ? 0 : breakdown.presentDays + breakdown.paidLeaveDays;
+    final notReported = (breakdown.workdaysElapsed -
+            breakdown.presentDays -
+            breakdown.paidLeaveDays -
+            breakdown.unpaidLeaveDays -
+            breakdown.absentDays)
+        .clamp(0, 999);
+    final paidDays = breakdown.presentDays + breakdown.paidLeaveDays;
 
     // Klaim kesiapan pengajuan uang saku dinilai dari periode berjalan.
     final readiness = profile.batchId == null
@@ -275,13 +280,15 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
           : null,
       leaveUsed: leaveUsed,
       leaveQuota: paidLeaveQuotaPerPeriod,
-      realized: breakdown?.realized ?? 0,
-      projection: breakdown?.projection ?? 0,
-      presentDays: breakdown?.presentDays ?? 0,
+      umk: umk,
+      regencyName: profile.regencyName,
+      realized: breakdown.realized,
+      projection: breakdown.projection,
+      presentDays: breakdown.presentDays,
       paidDays: paidDays,
       notReportedDays: notReported,
-      workdaysElapsed: breakdown?.workdaysElapsed ?? 0,
-      workdaysTotal: breakdown?.workdaysInPeriod ?? 0,
+      workdaysElapsed: breakdown.workdaysElapsed,
+      workdaysTotal: breakdown.workdaysInPeriod,
       periodIndex: period.$3,
       periodStart: period.$1,
       periodEnd: period.$2,
@@ -329,6 +336,7 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
       attendance: current.attendance,
       holidays: current.holidays,
       now: DateTime.now(),
+      umkManual: await AppSettings.umkOverride(),
     );
     await HomeWidgetService.push(payload.toMap());
   }

@@ -183,9 +183,13 @@ void main() {
   });
 
   group('UMK', () {
-    test('default Kota Bogor tersedia', () {
-      expect(UmkDefaults.forRegency('3271'), 5437203);
-      expect(UmkDefaults.forRegency('3171'), isNull);
+    test('acuan bawaan tersedia untuk wilayah yang dikenal', () {
+      expect(UmkDefaults.lookup(code: '3271')?.amount, 5437203);
+      expect(UmkDefaults.lookup(code: '3171')?.amount, 5729876);
+    });
+
+    test('wilayah asing tidak ditebak', () {
+      expect(UmkDefaults.lookup(code: '9999'), isNull);
     });
   });
 }

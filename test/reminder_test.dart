@@ -87,4 +87,24 @@ void main() {
       expect(dateKey(DateTime(2026, 12, 31)), '2026-12-31');
     });
   });
+
+  group('pemberitahuan sesi berakhir', () {
+    test('dikirim kalau hari ini belum pernah diberitahu', () {
+      expect(
+        shouldNotifySessionExpired(lastNoticeDate: null, todayKey: '2026-09-26'),
+        isTrue,
+      );
+      expect(
+        shouldNotifySessionExpired(lastNoticeDate: '2026-09-25', todayKey: '2026-09-26'),
+        isTrue,
+      );
+    });
+
+    test('tidak diulang di hari yang sama', () {
+      expect(
+        shouldNotifySessionExpired(lastNoticeDate: '2026-09-26', todayKey: '2026-09-26'),
+        isFalse,
+      );
+    });
+  });
 }

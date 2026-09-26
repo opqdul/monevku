@@ -50,6 +50,7 @@ class WidgetPayload {
     required List<Attendance> attendance,
     required List<Holiday> holidays,
     required DateTime now,
+    int? umkManual,
   }) {
     final today = DateTime(now.year, now.month, now.day);
     final todayKey = _key(today);
@@ -98,20 +99,23 @@ class WidgetPayload {
         .where((day) => !day.date.isAfter(today) && day.kind == calc.DayKind.leave)
         .length;
 
-    final umk = calc.UmkDefaults.forRegency(profile.regencyCode);
-    var stipend = 'Rp-';
-    if (umk != null) {
-      final breakdown = calc.StipendCalculator.compute(
-        umk: umk,
-        periodStart: period.$1,
-        periodEnd: period.$2,
-        today: today,
-        offWeekdays: calc.WorkdayCalendar.parseOffDays(profile.offDays),
-        holidays: holidays.map((item) => item.date).toSet(),
-        attendance: attendanceDays,
-      );
-      stipend = formatRupiah(breakdown.realized);
-    }
+    final umk = calc.UmkDefaults.resolve(
+      manual: umkManual,
+      code: profile.regencyCode,
+      provinceCode: profile.provinceCode,
+      regencyName: profile.regencyName,
+    );
+    final breakdown = calc.StipendCalculator.compute(
+      umk: umk,
+      periodStart: period.$1,
+      periodEnd: period.$2,
+      today: today,
+      offWeekdays: calc.WorkdayCalendar.parseOffDays(profile.offDays),
+      holidays: holidays.map((item) => item.date).toSet(),
+      attendance: attendanceDays,
+    );
+    // Tanpa acuan upah, angka nol akan menyesatkan, jadi widget meminta diatur.
+    final stipend = umk == null ? 'Atur UMK' : formatRupiah(breakdown.realized);
 
     return WidgetPayload(
       status: status,

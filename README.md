@@ -26,6 +26,43 @@ MagangHub.
   sebagai cadangan. Kredensial disimpan terenkripsi di penyimpanan aman Android dan
   tidak dikirim ke mana pun selain halaman login resmi.
 
+## Acuan uang saku
+
+Estimasi uang saku dihitung dari upah minimum dibagi jumlah hari kerja periode, dikali
+hari yang dibayar. Endpoint `regency-minimum-wages` di API MagangHub khusus admin,
+sehingga peserta tidak bisa mengambilnya sendiri. Karena itu aplikasi membawa tabel
+bawaan UMK/UMP tahun 2026:
+
+- **UMK kota/kabupaten** untuk sepuluh daerah industri: Kota Bogor, Kota Bekasi,
+  Kabupaten Bekasi, Kabupaten Karawang, Kota Depok, Kota Cilegon, Kota Tangerang,
+  Kota Batam, Kota Surabaya, dan Kota Tangerang Selatan.
+- **UMP seluruh provinsi** sebagai cadangan saat daerahnya tidak punya acuan khusus,
+  sehingga hitungan tidak pernah kosong untuk wilayah mana pun di Indonesia.
+- Kalau kode wilayah tidak dikirim API, acuan ditebak dari nama wilayah.
+
+Nilai ini perkiraan bawaan, bukan pengganti dokumen resmi. Kalau nominalnya berbeda,
+isi manual lewat **Akun → Perhitungan uang saku**: ada pratinjau langsung dan tombol
+kembali ke bawaan wilayah. Isian manual hanya tersimpan di perangkat.
+
+Upah minimum ditetapkan ulang setiap awal tahun. Kalau tahun berjalan sudah melewati
+tahun data tabel, halaman Akun menampilkan peringatan supaya nominalnya dipastikan lalu
+diisi manual, dan tabelnya diperbarui lewat rilis berikutnya.
+
+## Memasang
+
+1. Unduh APK dari halaman rilis: pilih `arm64-v8a` untuk hampir semua ponsel keluaran
+   2017 ke atas, atau `universal` kalau ragu.
+2. Buka berkasnya dan izinkan pemasangan dari sumber ini bila diminta.
+3. Play Protect akan menampilkan "Aplikasi ini belum dikenal". Itu normal untuk
+   aplikasi di luar Play Store: pilih **More details** lalu **Install anyway**. APK-nya
+   bertanda tangan rilis dan tidak meminta izin sensitif: tanpa lokasi, kontak, SMS,
+   maupun telepon.
+4. Ingin pembaruan otomatis? Pasang lewat [Obtainium](https://github.com/ImranR98/Obtainium)
+   dan arahkan ke repositori ini, lalu pilih rilis yang sesuai arsitektur ponselnya.
+5. Sebagian ponsel (Tecno, Oppo, Xiaomi, Vivo) membatasi proses latar secara agresif.
+   Izinkan autostart dan baterai tanpa batasan untuk MonevKu supaya widget dan
+   pengingat tetap tepat waktu.
+
 ## Sifat hanya membaca
 
 Seluruh permintaan ke server hanya memakai GET, kecuali tiga endpoint autentikasi:

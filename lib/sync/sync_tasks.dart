@@ -10,6 +10,7 @@ const lastReminderDateKey = 'last_reminder_date';
 const lastBackgroundSyncKey = 'last_bg_sync';
 const backgroundSyncErrorKey = 'bg_sync_error';
 const backgroundWorkerErrorKey = 'bg_worker_error';
+const lastSessionNoticeKey = 'last_session_notice';
 
 /// Sinkronisasi berkala. Memakai kebijakan "keep" supaya jadwal yang sudah ada
 /// tidak direset setiap aplikasi dibuka, karena reset terus-menerus membuat

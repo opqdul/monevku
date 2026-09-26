@@ -31,6 +31,8 @@ class BerandaViewData {
     required this.countdown,
     required this.leaveUsed,
     required this.leaveQuota,
+    required this.umk,
+    required this.regencyName,
     required this.realized,
     required this.projection,
     required this.presentDays,
@@ -54,6 +56,11 @@ class BerandaViewData {
   final Duration? countdown;
   final int leaveUsed;
   final int leaveQuota;
+
+  /// Acuan upah minimum yang dipakai. Null berarti belum diatur, sehingga
+  /// angka uang saku tidak ditampilkan supaya tidak terbaca sebagai nol.
+  final num? umk;
+  final String? regencyName;
   final num realized;
   final num projection;
   final int presentDays;
@@ -130,8 +137,10 @@ class BerandaPage extends StatelessWidget {
               Expanded(
                 child: StatCard(
                   label: 'Uang saku',
-                  value: formatRupiahCompact(data.realized),
-                  caption: 'realisasi',
+                  value: data.umk == null
+                      ? 'Belum diatur'
+                      : formatRupiahCompact(data.realized),
+                  caption: data.umk == null ? 'atur UMK di Akun' : 'realisasi',
                   icon: Icons.account_balance_wallet_rounded,
                   background: pastel.mango,
                   foreground: pastel.onMango,

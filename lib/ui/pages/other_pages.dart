@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/calc.dart' as calc;
 import '../../core/formatters.dart';
+import '../../core/umk_data.dart';
+import '../../data/local/app_settings.dart';
 import '../../data/models.dart';
 import '../../providers.dart';
 import '../../sync/notification_service.dart';
@@ -481,17 +484,20 @@ class UangSakuPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        if (breakdown == null)
-          const GroupCard(
+        if (current.umk == null) ...[
+          GroupCard(
             children: [
               EmptyState(
-                title: 'UMK belum ditetapkan',
-                description: 'Isi UMK manual di pengaturan untuk menghitung estimasi.',
+                title: 'UMK belum diatur',
+                description: current.profile.regencyName == null
+                    ? 'Isi UMK manual di halaman Akun supaya estimasi uang saku muncul.'
+                    : 'Wilayah ${current.profile.regencyName} belum punya acuan bawaan. Isi UMK manual di halaman Akun.',
                 icon: Icons.calculate_outlined,
               ),
             ],
-          )
-        else ...[
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ] else ...[
           PastelCard(
             background: context.pastel.mango,
             foreground: context.pastel.onMango,
@@ -547,6 +553,7 @@ class UangSakuPage extends StatelessWidget {
               ],
             ),
           ),
+        ],
           const SizedBox(height: AppSpacing.md),
           PastelCard(
             background: context.pastel.mint,
@@ -633,12 +640,24 @@ class UangSakuPage extends StatelessWidget {
             children: [
               GroupRow(
                 label: 'UMK acuan',
-                value: current.umk == null ? '-' : formatRupiah(current.umk!),
+                value: current.umk == null ? 'Belum diatur' : formatRupiah(current.umk!),
                 showDivider: true,
               ),
               GroupRow(
+                label: 'Wilayah',
+                value: current.profile.regencyName ?? '-',
+                showDivider: current.umk == null,
+              ),
+              if (current.umk == null)
+                const GroupRow(
+                  label: 'Cara mengatur',
+                  value: 'Akun → Perhitungan uang saku',
+                ),
+              GroupRow(
                 label: 'Tarif harian',
-                value: formatRupiah(breakdown.dailyRate),
+                value: current.umk == null
+                    ? 'Belum diatur'
+                    : formatRupiah(breakdown.dailyRate),
               ),
             ],
           ),
@@ -648,7 +667,6 @@ class UangSakuPage extends StatelessWidget {
             'Angka resmi ada di pengajuan uang saku pada situs MagangHub.',
             style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
-        ],
         if (readiness != null) ...[
           const SizedBox(height: AppSpacing.sectionGap),
           const SectionHeader(title: 'Pengajuan uang saku'),
@@ -860,6 +878,179 @@ class AnnouncementDetailPage extends StatelessWidget {
 }
 
 // ------------------------------------------------------------------ Akun
+
+/// Pengaturan acuan upah minimum. Dipakai karena sebagian daerah belum punya
+/// acuan bawaan, sehingga estimasi uang saku tidak bisa dihitung.
+class UmkSettingsCard extends ConsumerStatefulWidget {
+  const UmkSettingsCard({
+    super.key,
+    this.regencyCode,
+    this.provinceCode,
+    this.regencyName,
+  });
+
+  final String? regencyCode;
+  final String? provinceCode;
+  final String? regencyName;
+
+  @override
+  ConsumerState<UmkSettingsCard> createState() => _UmkSettingsCardState();
+}
+
+class _UmkSettingsCardState extends ConsumerState<UmkSettingsCard> {
+  int? _manual;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final manual = await AppSettings.umkOverride();
+    if (!mounted) return;
+    setState(() => _manual = manual);
+  }
+
+  Future<void> _edit(int? effective) async {
+    final controller = TextEditingController(
+      text: (effective ?? 0) > 0 ? '$effective' : '',
+    );
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final parsed = int.tryParse(controller.text.replaceAll('.', '')) ?? 0;
+          return AlertDialog(
+            title: const Text('UMK acuan'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Upah minimum kota atau kabupaten tempat magang, dipakai untuk menghitung estimasi uang saku.',
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Nilai UMK (Rp)',
+                    hintText: '5437203',
+                  ),
+                  onChanged: (_) => setDialogState(() {}),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  parsed > 0 ? formatRupiah(parsed) : 'Masukkan angka',
+                  style: Theme.of(dialogContext).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            actions: [
+              if (_manual != null)
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(0),
+                  child: const Text('Kembalikan ke bawaan'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(parsed),
+                child: const Text('Simpan'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (picked == null) return;
+
+    setState(() => _busy = true);
+    await AppSettings.setUmkOverride(picked > 0 ? picked : null);
+    // Memuat ulang data supaya angka di layar langsung memakai acuan baru.
+    await ref.read(berandaProvider.notifier).refresh();
+    await _load();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          picked > 0
+              ? 'UMK acuan disetel ke ${formatRupiah(picked)}'
+              : 'UMK acuan kembali ke bawaan wilayah',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final effective = ref.watch(berandaProvider).value?.umk;
+    final source = calc.UmkDefaults.sourceLabel(
+          manual: _manual,
+          code: widget.regencyCode,
+          provinceCode: widget.provinceCode,
+          regencyName: widget.regencyName,
+        ) ??
+        'Belum ada acuan untuk wilayah ini';
+
+    return GroupCard(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.cardPadding,
+        AppSpacing.lg,
+        AppSpacing.cardPadding,
+        AppSpacing.lg,
+      ),
+      children: [
+        GroupRow(
+          label: 'UMK acuan',
+          value: effective == null ? 'Belum diatur' : formatRupiah(effective),
+          onTap: _busy ? null : () => _edit(effective),
+          showDivider: true,
+        ),
+        GroupRow(label: 'Sumber acuan', value: source, showDivider: true),
+        GroupRow(
+          label: 'Wilayah terdeteksi',
+          value: widget.regencyName ?? '-',
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          effective == null
+              ? 'Hitungan hari kerja tetap berjalan. Angka uang saku baru muncul setelah UMK diisi manual.'
+              : 'Acuan bawaan memakai UMK/UMP $umkDataYear dan hanya tersimpan di perangkat ini. '
+                  'Kalau nominalnya berbeda, isi manual di atas.',
+          style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        if (calc.UmkDefaults.isStale(DateTime.now())) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline_rounded, size: 16, color: context.pastel.onMango),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Tabel bawaan masih tahun $umkDataYear, sedangkan sekarang '
+                  '${DateTime.now().year}. Upah minimum ditetapkan ulang tiap awal tahun, '
+                  'jadi pastikan nominalnya lalu isi manual bila berbeda.',
+                  style: text.bodySmall?.copyWith(color: context.pastel.onMango),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
 
 class ReminderSettingsCard extends StatefulWidget {
   const ReminderSettingsCard({super.key});
@@ -1145,6 +1336,13 @@ class AkunPage extends StatelessWidget {
               GroupRow(label: 'Lokasi', value: profile?.regencyName ?? '-', showDivider: true),
               GroupRow(label: 'Mulai magang', value: formatDate(profile?.startDate)),
             ],
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          const SectionHeader(title: 'Perhitungan uang saku'),
+          UmkSettingsCard(
+            regencyCode: profile?.regencyCode,
+            provinceCode: profile?.provinceCode,
+            regencyName: profile?.regencyName,
           ),
           const SizedBox(height: AppSpacing.xl),
           const SectionHeader(title: 'Pengingat & notifikasi'),

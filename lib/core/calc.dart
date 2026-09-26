@@ -1,6 +1,8 @@
 /// Logika murni: periode bulanan 21 sampai 20, hari kerja, dan estimasi uang saku.
 library;
 
+import 'umk_data.dart';
+
 class PeriodCalculator {
   const PeriodCalculator._();
 
@@ -124,7 +126,7 @@ class StipendCalculator {
   const StipendCalculator._();
 
   static StipendBreakdown compute({
-    required int umk,
+    required int? umk,
     required DateTime periodStart,
     required DateTime periodEnd,
     required DateTime today,
@@ -186,16 +188,18 @@ class StipendCalculator {
       }
     }
 
+    // Hitungan hari tetap dihitung walau acuan UMK belum diketahui, supaya
+    // kehadiran dan progres periode tidak ikut menjadi nol.
     return StipendBreakdown(
-      dailyRate: umk ~/ total,
+      dailyRate: umk == null ? 0 : umk ~/ total,
       workdaysInPeriod: total,
       workdaysElapsed: elapsed,
       presentDays: present,
       paidLeaveDays: paidLeave,
       unpaidLeaveDays: unpaidLeave,
       absentDays: absent,
-      realized: umk * paidDaysElapsed ~/ total,
-      projection: umk,
+      realized: umk == null ? 0 : umk * paidDaysElapsed ~/ total,
+      projection: umk ?? 0,
     );
   }
 
@@ -209,9 +213,76 @@ class UmkDefaults {
   static const kotaBogorCode = '3271';
   static const kotaBogorAmount = 5437203;
 
-  static int? forRegency(String? code) =>
-      code == kotaBogorCode ? kotaBogorAmount : null;
+  /// Mencari acuan bawaan: UMK kota/kabupaten lebih dulu, lalu UMP provinsi
+  /// (dari kode provinsi maupun dua digit awal kode wilayah), terakhir menebak
+  /// dari nama wilayah kalau kode wilayahnya tidak dikirim API.
+  static UmkArea? lookup({String? code, String? provinceCode, String? regencyName}) {
+    final clean = code?.trim() ?? '';
+    if (clean.isNotEmpty) {
+      final regency = regencyMinimumWages[clean];
+      if (regency != null) return regency;
+    }
+
+    final province = clean.length >= 2
+        ? provinceMinimumWages[clean.substring(0, 2)]
+        : null;
+    if (province != null) return province;
+
+    final provinceFromCode = provinceCode?.trim() ?? '';
+    if (provinceFromCode.length >= 2) {
+      final fallback = provinceMinimumWages[provinceFromCode.substring(0, 2)];
+      if (fallback != null) return fallback;
+    }
+
+    final name = regencyName?.toLowerCase() ?? '';
+    if (name.isNotEmpty) {
+      for (final entry in areaNameKeywords.entries) {
+        if (name.contains(entry.key)) {
+          return lookup(code: entry.value);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Acuan yang dipakai: isian manual pengguna lebih diutamakan daripada
+  /// bawaan wilayah.
+  static int? resolve({
+    int? manual,
+    String? code,
+    String? provinceCode,
+    String? regencyName,
+  }) =>
+      manual != null && manual > 0
+          ? manual
+          : lookup(code: code, provinceCode: provinceCode, regencyName: regencyName)
+              ?.amount;
+
+  /// Keterangan asal acuan, dipakai di halaman Akun.
+  static String? sourceLabel({
+    int? manual,
+    String? code,
+    String? provinceCode,
+    String? regencyName,
+  }) {
+    if (manual != null && manual > 0) return 'Diisi manual';
+    final area = lookup(code: code, provinceCode: provinceCode, regencyName: regencyName);
+    return area == null ? null : '${area.name} $umkDataYear';
+  }
+
+  /// Upah minimum ditetapkan ulang setiap awal tahun, jadi tabel bawaan perlu
+  /// ditandai kedaluwarsa supaya pengguna tahu kapan harus memastikan sendiri.
+  static bool isStale(DateTime now) => now.year > umkDataYear;
 }
+
+/// Pemberitahuan sesi berakhir dikirim paling banyak sekali sehari. Tanpa
+/// batas ini pengingat akan muncul setiap kali tugas latar berjalan, tetapi
+/// tanpa pemberitahuan sama sekali pengguna tidak tahu pemantauan berhenti.
+bool shouldNotifySessionExpired({
+  required String? lastNoticeDate,
+  required String todayKey,
+}) =>
+    lastNoticeDate != todayKey;
 
 DayKind statusToKind(String? status) {
   switch (status?.toUpperCase()) {
