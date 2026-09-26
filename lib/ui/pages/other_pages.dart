@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../providers.dart';
 import '../../sync/notification_service.dart';
 import '../../sync/sync_scheduler.dart';
+import '../../sync/sync_tasks.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_widgets.dart';
@@ -868,12 +869,13 @@ class ReminderSettingsCard extends StatefulWidget {
 }
 
 class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
-  static const _reminderHourKey = 'reminder_hour';
-
   int _hour = 19;
   bool? _permission;
   bool _busy = false;
   String? _syncError;
+  String? _workerError;
+  DateTime? _lastBackgroundSync;
+  DateTime? _lastReminder;
 
   @override
   void initState() {
@@ -883,8 +885,14 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    final hour = prefs.getInt(_reminderHourKey) ?? 19;
-    final stored = prefs.getString('bg_sync_error') ?? '';
+    // Nilai ditulis oleh worker di isolate lain, jadi cache lokal harus disegarkan.
+    await prefs.reload();
+    final hour = prefs.getInt(reminderHourKey) ?? 19;
+    final stored = prefs.getString(backgroundSyncErrorKey) ?? '';
+    final lastSync = DateTime.tryParse(prefs.getString(lastBackgroundSyncKey) ?? '');
+    final lastReminder =
+        DateTime.tryParse(prefs.getString(lastReminderDateKey) ?? '');
+    final workerError = prefs.getString(backgroundWorkerErrorKey) ?? '';
     bool? granted;
     try {
       granted = await NotificationService.instance.permissionGranted();
@@ -896,6 +904,9 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
       _hour = hour;
       _permission = granted;
       _syncError = stored.isEmpty ? null : stored;
+      _workerError = workerError.isEmpty ? null : workerError;
+      _lastBackgroundSync = lastSync?.toLocal();
+      _lastReminder = lastReminder;
     });
   }
 
@@ -908,9 +919,9 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     if (picked == null) return;
     setState(() => _busy = true);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_reminderHourKey, picked.hour);
+    await prefs.setInt(reminderHourKey, picked.hour);
     final error = await SyncScheduler.ensureScheduled(reminderHour: picked.hour);
-    await prefs.setString('bg_sync_error', error ?? '');
+    await prefs.setString(backgroundSyncErrorKey, error ?? '');
     if (!mounted) return;
     setState(() {
       _hour = picked.hour;
@@ -941,8 +952,7 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Tiga notifikasi uji dikirim')),
-    );
-  }
+    );  }
 
   @override
   Widget build(BuildContext context) {
@@ -987,6 +997,18 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
+        GroupRow(
+          label: 'Sinkron latar terakhir',
+          value: _lastBackgroundSync == null
+              ? 'Belum pernah'
+              : formatTime(_lastBackgroundSync!),
+          showDivider: true,
+        ),
+        GroupRow(
+          label: 'Pengingat terakhir dikirim',
+          value: _lastReminder == null ? 'Belum pernah' : formatDate(_lastReminder),
+        ),
+        const SizedBox(height: AppSpacing.md),
         Text(
           'Pengingat berjalan di latar setiap 30 menit. Notifikasi hanya dikirim '
           'kalau logbook hari ini belum diisi.',
@@ -1002,6 +1024,22 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
               Expanded(
                 child: Text(
                   'Penjadwalan latar gagal: $_syncError',
+                  style: text.bodySmall?.copyWith(color: context.pastel.onSoftDanger),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (_workerError != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.sync_problem_rounded, size: 16, color: context.pastel.onSoftDanger),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Sinkron latar terakhir gagal: $_workerError',
                   style: text.bodySmall?.copyWith(color: context.pastel.onSoftDanger),
                 ),
               ),

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'core/calc.dart' as calc;
+import 'core/formatters.dart';
 import 'providers.dart';
 import 'sync/notification_service.dart';
+import 'sync/sync_tasks.dart';
 import 'ui/pages/beranda_page.dart';
 import 'ui/pages/login_page.dart';
 import 'ui/pages/other_pages.dart';
@@ -137,7 +141,41 @@ class _MainTabsState extends ConsumerState<_MainTabs> with WidgetsBindingObserve
       } catch (_) {
         // izin notifikasi opsional
       }
+      await _catchUpReminder();
     });
+  }
+
+  /// Mengirim pengingat yang terlewat, misalnya ketika tugas latar ditunda
+  /// sistem sehingga pengingat pada jamnya tidak pernah berjalan.
+  Future<void> _catchUpReminder() async {
+    try {
+      final state = await ref.read(berandaProvider.future);
+      final prefs = await SharedPreferences.getInstance();
+      // Worker latar menulis catatan pengingat dari isolate lain, jadi cache
+      // lokal harus disegarkan supaya pengingat tidak terkirim dua kali.
+      await prefs.reload();
+      final hour = prefs.getInt(reminderHourKey) ?? 19;
+      final now = DateTime.now();
+      final todayKey = calc.dateKey(now);
+      final status = state.view.logbookStatus;
+
+      final decision = calc.LogbookReminder.decide(
+        nowHour: now.hour,
+        reminderHour: hour,
+        alreadyRemindedToday: prefs.getString(lastReminderDateKey) == todayKey,
+        offDay: status == LogbookStatus.offDay,
+        hasLogToday: status != LogbookStatus.empty,
+        lateAllowed: true,
+      );
+      if (decision != calc.ReminderDecision.send) return;
+
+      final midnight = DateTime(now.year, now.month, now.day + 1);
+      await NotificationService.instance
+          .showLogbookReminder(formatCountdown(midnight.difference(now)));
+      await prefs.setString(lastReminderDateKey, todayKey);
+    } catch (_) {
+      // pengingat susulan bersifat pelengkap
+    }
   }
 
   @override

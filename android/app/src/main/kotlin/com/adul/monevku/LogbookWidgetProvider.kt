@@ -7,6 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.RemoteViews
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import dev.fluttercommunity.workmanager.BackgroundWorker
 
 class LogbookWidgetProvider : AppWidgetProvider() {
 
@@ -15,7 +22,38 @@ class LogbookWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        // Widget tidak bisa mengambil data sendiri, jadi tugas sinkronisasi
+        // dilempar ke WorkManager supaya isinya ikut segar tanpa membuka aplikasi.
+        enqueueSync(context)
         appWidgetIds.forEach { id -> render(context, appWidgetManager, id) }
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        enqueueSync(context)
+    }
+
+    private fun enqueueSync(context: Context) {
+        try {
+            val request = OneTimeWorkRequestBuilder<BackgroundWorker>()
+                .setInputData(
+                    workDataOf(BackgroundWorker.DART_TASK_KEY to SYNC_TASK_NAME),
+                )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build(),
+                )
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                SYNC_REQUEST_NAME,
+                // Kebijakan keep: permintaan yang belum selesai tidak ditumpuk.
+                ExistingWorkPolicy.KEEP,
+                request,
+            )
+        } catch (_: Exception) {
+            // Kalau gagal, widget tetap digambar dengan data yang tersimpan.
+        }
     }
 
     private fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
@@ -100,5 +138,7 @@ class LogbookWidgetProvider : AppWidgetProvider() {
     companion object {
         // Sama dengan nama penyimpanan bawaan plugin home_widget di Android.
         private const val PREFS_NAME = "HomeWidgetPreferences"
+        private const val SYNC_TASK_NAME = "monev-sync"
+        private const val SYNC_REQUEST_NAME = "monev-widget-sync"
     }
 }

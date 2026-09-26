@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_shell.dart';
 import 'sync/notification_service.dart';
 import 'sync/sync_scheduler.dart';
+import 'sync/sync_tasks.dart';
 import 'ui/theme/app_theme.dart';
 
 Future<void> main() async {
@@ -15,9 +16,9 @@ Future<void> main() async {
   await NotificationService.instance.init();
   final prefs = await SharedPreferences.getInstance();
   final error = await SyncScheduler.ensureScheduled(
-    reminderHour: prefs.getInt('reminder_hour') ?? 19,
+    reminderHour: prefs.getInt(reminderHourKey) ?? 19,
   );
-  await prefs.setString('bg_sync_error', error ?? '');
+  await prefs.setString(backgroundSyncErrorKey, error ?? '');
   if (error != null) {
     debugPrint('Penjadwalan latar gagal: $error');
   }

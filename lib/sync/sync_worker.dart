@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -12,32 +13,46 @@ import '../data/monitor_repository.dart';
 import '../widget/home_widget_service.dart';
 import '../widget/widget_payload.dart';
 import 'notification_service.dart';
-
-const syncTaskName = 'monev-sync';
-const reminderTaskName = 'monev-reminder';
+import 'sync_tasks.dart';
 
 const _keyLogStates = 'snapshot_log_states';
 const _keyAnnouncementIds = 'snapshot_announcement_ids';
-const _keyLastReminderDate = 'last_reminder_date';
-const _keyReminderHour = 'reminder_hour';
 
 /// Dijalankan di isolate terpisah oleh WorkManager.
 @pragma('vm:entry-point')
 void callbackDispatcher() {
+  debugPrint('[worker] dispatcher masuk');
   Workmanager().executeTask((task, inputData) async {
+    debugPrint('[worker] tugas diterima: $task');
     WidgetsFlutterBinding.ensureInitialized();
+    // Isolate latar punya memorinya sendiri, jadi data format tanggal harus
+    // dimuat ulang di sini. Tanpa ini, semua pemformatan tanggal gagal dan
+    // worker berhenti sebelum sempat memperbarui widget atau mengirim pengingat.
+    await initializeDateFormatting('id_ID');
+    final prefs = await SharedPreferences.getInstance();
+    debugPrint('[worker] preferensi siap');
     try {
       await NotificationService.instance.init();
+      debugPrint('[worker] notifikasi siap');
 
       final api = await MonevApi.create();
       final cache = await CacheStore.create();
       final monitor = MonitorRepository(api, cache);
+      debugPrint('[worker] api siap');
 
-      final loggedIn = await api.refresh();
-      if (!loggedIn) return true;
+      if (!await api.refresh()) {
+        // Sesi tidak bisa diperpanjang, jadi data tidak bisa diambil. Alasannya
+        // disimpan supaya kelihatan di halaman Akun, tidak hilang diam-diam.
+        debugPrint('[worker] sesi tidak bisa diperpanjang');
+        await prefs.setString(
+          backgroundWorkerErrorKey,
+          'Sesi berakhir, buka aplikasi untuk masuk lagi',
+        );
+        return true;
+      }
+      debugPrint('[worker] sesi tersegarkan');
 
       final profile = await monitor.profile(force: true);
-      final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final period = calc.PeriodCalculator.currentPeriod(
@@ -78,15 +93,23 @@ void callbackDispatcher() {
         now: now,
       );
       await HomeWidgetService.push(payload.toMap());
+      await prefs.setString(lastBackgroundSyncKey, now.toIso8601String());
+      await prefs.setString(backgroundWorkerErrorKey, '');
+      debugPrint('[worker] widget diperbarui');
 
       if (task == reminderTaskName) {
         await _maybeRemind(prefs, logs, home, now);
+        // Daftarkan lagi untuk besok, karena pengingat berupa tugas sekali jalan.
+        await scheduleDailyReminder(prefs.getInt(reminderHourKey) ?? 19);
       } else {
         await _notifyChanges(prefs, logs, announcements);
       }
-    } catch (_) {
-      // worker latar tidak boleh melempar error
+    } catch (error) {
+      // Kesalahan disimpan supaya bisa dilihat pengguna, bukan ditelan diam-diam.
+      debugPrint('[worker] gagal: $error');
+      await prefs.setString(backgroundWorkerErrorKey, '$error');
     }
+    debugPrint('[worker] selesai');
     return true;
   });
 }
@@ -97,15 +120,15 @@ Future<void> _maybeRemind(
   dynamic home,
   DateTime now,
 ) async {
-  final hour = prefs.getInt(_keyReminderHour) ?? 19;
-  final todayKey = _dateKey(now);
-  final hasLog = logs.any((log) => _dateKey(log.date as DateTime) == todayKey);
+  final hour = prefs.getInt(reminderHourKey) ?? 19;
+  final todayKey = calc.dateKey(now);
+  final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
   final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
 
   final decision = calc.LogbookReminder.decide(
     nowHour: now.hour,
     reminderHour: hour,
-    alreadyRemindedToday: prefs.getString(_keyLastReminderDate) == todayKey,
+    alreadyRemindedToday: prefs.getString(lastReminderDateKey) == todayKey,
     offDay: offDay,
     hasLogToday: hasLog,
   );
@@ -114,7 +137,7 @@ Future<void> _maybeRemind(
   final midnight = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
   await NotificationService.instance
       .showLogbookReminder(formatCountdown(midnight.difference(now)));
-  await prefs.setString(_keyLastReminderDate, todayKey);
+  await prefs.setString(lastReminderDateKey, todayKey);
 }
 
 Future<void> _notifyChanges(
@@ -123,7 +146,7 @@ Future<void> _notifyChanges(
   List<dynamic> announcements,
 ) async {
   final currentStates = {
-    for (final log in logs) _dateKey(log.date as DateTime): log.state as String,
+    for (final log in logs) calc.dateKey(log.date as DateTime): log.state as String,
   };
   final previousStates = _decodeMap(prefs.getString(_keyLogStates));
   for (final entry in currentStates.entries) {
@@ -162,6 +185,3 @@ String _stateLabel(String state) => switch (state.toUpperCase()) {
       'REJECTED' => 'ditolak',
       _ => state.toLowerCase(),
     };
-
-String _dateKey(DateTime date) =>
-    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

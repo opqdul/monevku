@@ -233,6 +233,11 @@ DayKind statusToKind(String? status) {
   }
 }
 
+/// Kunci tanggal dalam bentuk 2026-09-24, dipakai untuk membandingkan hari.
+String dateKey(DateTime date) =>
+    '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
 /// Nada warna sel kalender riwayat.
 ///
 /// Dipisah dari tampilan supaya keputusannya bisa diuji: kehadiran yang belum
@@ -287,8 +292,13 @@ class LogbookReminder {
     required bool alreadyRemindedToday,
     required bool offDay,
     required bool hasLogToday,
+    bool lateAllowed = false,
   }) {
-    if (nowHour != reminderHour) return ReminderDecision.wrongHour;
+    // Tanpa lateAllowed, pengingat hanya boleh dikirim tepat pada jamnya.
+    // Dengan lateAllowed, pengingat yang terlewat masih boleh dikirim setelah
+    // jamnya lewat, misalnya saat aplikasi dibuka sore hari.
+    if (nowHour < reminderHour) return ReminderDecision.wrongHour;
+    if (nowHour > reminderHour && !lateAllowed) return ReminderDecision.wrongHour;
     if (alreadyRemindedToday) return ReminderDecision.alreadyReminded;
     if (offDay) return ReminderDecision.offDay;
     if (hasLogToday) return ReminderDecision.alreadyFilled;
