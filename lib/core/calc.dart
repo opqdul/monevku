@@ -351,25 +351,26 @@ class CalendarDay {
 }
 
 /// Alasan pengingat logbook dikirim atau tidak. Dipisah dari worker supaya
-/// keputusannya bisa diuji tanpa menunggu jam tertentu.
-enum ReminderDecision { send, wrongHour, alreadyReminded, offDay, alreadyFilled }
+/// keputusannya bisa diuji tanpa menunggu waktu tertentu.
+///
+/// Waktu dibandingkan dalam menit sejak tengah malam, karena tugas latar sering
+/// tertunda beberapa menit sehingga pengecekan tepat pada satu jam akan sering
+/// terlewat.
+enum ReminderDecision { send, tooEarly, alreadyReminded, offDay, alreadyFilled }
 
 class LogbookReminder {
   const LogbookReminder._();
 
+  static int minutesOf(DateTime time) => time.hour * 60 + time.minute;
+
   static ReminderDecision decide({
-    required int nowHour,
-    required int reminderHour,
+    required int nowMinutes,
+    required int reminderMinutes,
     required bool alreadyRemindedToday,
     required bool offDay,
     required bool hasLogToday,
-    bool lateAllowed = false,
   }) {
-    // Tanpa lateAllowed, pengingat hanya boleh dikirim tepat pada jamnya.
-    // Dengan lateAllowed, pengingat yang terlewat masih boleh dikirim setelah
-    // jamnya lewat, misalnya saat aplikasi dibuka sore hari.
-    if (nowHour < reminderHour) return ReminderDecision.wrongHour;
-    if (nowHour > reminderHour && !lateAllowed) return ReminderDecision.wrongHour;
+    if (nowMinutes < reminderMinutes) return ReminderDecision.tooEarly;
     if (alreadyRemindedToday) return ReminderDecision.alreadyReminded;
     if (offDay) return ReminderDecision.offDay;
     if (hasLogToday) return ReminderDecision.alreadyFilled;

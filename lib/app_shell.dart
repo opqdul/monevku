@@ -155,17 +155,17 @@ class _MainTabsState extends ConsumerState<_MainTabs> with WidgetsBindingObserve
       // lokal harus disegarkan supaya pengingat tidak terkirim dua kali.
       await prefs.reload();
       final hour = prefs.getInt(reminderHourKey) ?? 19;
+      final minute = prefs.getInt(reminderMinuteKey) ?? 0;
       final now = DateTime.now();
       final todayKey = calc.dateKey(now);
       final status = state.view.logbookStatus;
 
       final decision = calc.LogbookReminder.decide(
-        nowHour: now.hour,
-        reminderHour: hour,
+        nowMinutes: calc.LogbookReminder.minutesOf(now),
+        reminderMinutes: hour * 60 + minute,
         alreadyRemindedToday: prefs.getString(lastReminderDateKey) == todayKey,
         offDay: status == LogbookStatus.offDay,
         hasLogToday: status != LogbookStatus.empty,
-        lateAllowed: true,
       );
       if (decision != calc.ReminderDecision.send) return;
 

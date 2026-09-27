@@ -32,9 +32,12 @@ class AppServices {
 final appServicesProvider = FutureProvider<AppServices>((ref) async {
   final api = await MonevApi.create();
   final cache = await CacheStore.create();
+  final auth = AuthRepository(api);
+  // Sesi yang putus di tengah pemakaian dipulihkan diam-diam lewat login ulang.
+  api.onSessionLost = auth.autoLogin;
   return AppServices(
     api: api,
-    auth: AuthRepository(api),
+    auth: auth,
     monitor: MonitorRepository(api, cache),
     cache: cache,
   );
@@ -46,9 +49,16 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
   @override
   Future<SessionPhase> build() async {
     final services = await ref.watch(appServicesProvider.future);
-    final restored = await services.auth
+    var restored = await services.auth
         .restoreSession()
         .timeout(const Duration(seconds: 25), onTimeout: () => false);
+    if (!restored) {
+      // Sesi berakhir sendiri: coba masuk lagi memakai kredensial tersimpan
+      // supaya pengguna tidak perlu mengetik ulang.
+      restored = await services.auth
+          .autoLogin()
+          .timeout(const Duration(seconds: 30), onTimeout: () => false);
+    }
     return restored ? SessionPhase.loggedIn : SessionPhase.loggedOut;
   }
 

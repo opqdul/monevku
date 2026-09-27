@@ -8,6 +8,7 @@ import 'package:workmanager/workmanager.dart';
 import '../core/calc.dart' as calc;
 import '../core/formatters.dart';
 import '../data/api/monev_api.dart';
+import '../data/auth/auth_repository.dart';
 import '../data/cache/cache_store.dart';
 import '../data/local/app_settings.dart';
 import '../data/monitor_repository.dart';
@@ -39,27 +40,34 @@ void callbackDispatcher() {
       final api = await MonevApi.create();
       final cache = await CacheStore.create();
       final monitor = MonitorRepository(api, cache);
+      final auth = AuthRepository(api);
+      api.onSessionLost = auth.autoLogin;
       debugPrint('[worker] api siap');
 
       if (!await api.refresh()) {
-        // Sesi tidak bisa diperpanjang, jadi data tidak bisa diambil. Pengguna
-        // diberi tahu sekali sehari supaya tidak mengira pemantauan masih jalan.
-        debugPrint('[worker] sesi tidak bisa diperpanjang');
-        await prefs.setString(
-          backgroundWorkerErrorKey,
-          'Sesi berakhir, buka aplikasi untuk masuk lagi',
-        );
-        final todayKey = calc.dateKey(DateTime.now());
-        if (calc.shouldNotifySessionExpired(
-          lastNoticeDate: prefs.getString(lastSessionNoticeKey),
-          todayKey: todayKey,
-        )) {
-          await NotificationService.instance.showStatusChange(
-            'Sesi berakhir. Buka aplikasi untuk masuk lagi supaya pemantauan lanjut.',
+        // Sesi berakhir: coba masuk lagi diam-diam memakai kredensial tersimpan.
+        debugPrint('[worker] sesi habis, coba login ulang otomatis');
+        if (await auth.autoLogin()) {
+          debugPrint('[worker] login ulang otomatis berhasil');
+        } else {
+          // Pengguna diberi tahu sekali sehari supaya tidak mengira pemantauan
+          // masih jalan, tetapi tidak diganggu berulang-ulang.
+          await prefs.setString(
+            backgroundWorkerErrorKey,
+            'Sesi berakhir, buka aplikasi untuk masuk lagi',
           );
-          await prefs.setString(lastSessionNoticeKey, todayKey);
+          final todayKey = calc.dateKey(DateTime.now());
+          if (calc.shouldNotifySessionExpired(
+            lastNoticeDate: prefs.getString(lastSessionNoticeKey),
+            todayKey: todayKey,
+          )) {
+            await NotificationService.instance.showStatusChange(
+              'Sesi berakhir. Buka aplikasi untuk masuk lagi supaya pemantauan lanjut.',
+            );
+            await prefs.setString(lastSessionNoticeKey, todayKey);
+          }
+          return true;
         }
-        return true;
       }
       debugPrint('[worker] sesi tersegarkan');
 
@@ -112,7 +120,10 @@ void callbackDispatcher() {
       if (task == reminderTaskName) {
         await _maybeRemind(prefs, logs, home, now);
         // Daftarkan lagi untuk besok, karena pengingat berupa tugas sekali jalan.
-        await scheduleDailyReminder(prefs.getInt(reminderHourKey) ?? 19);
+        await scheduleDailyReminder(
+          prefs.getInt(reminderHourKey) ?? 19,
+          prefs.getInt(reminderMinuteKey) ?? 0,
+        );
       } else {
         await _notifyChanges(prefs, logs, announcements);
       }
@@ -133,13 +144,14 @@ Future<void> _maybeRemind(
   DateTime now,
 ) async {
   final hour = prefs.getInt(reminderHourKey) ?? 19;
+  final minute = prefs.getInt(reminderMinuteKey) ?? 0;
   final todayKey = calc.dateKey(now);
   final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
   final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
 
   final decision = calc.LogbookReminder.decide(
-    nowHour: now.hour,
-    reminderHour: hour,
+    nowMinutes: calc.LogbookReminder.minutesOf(now),
+    reminderMinutes: hour * 60 + minute,
     alreadyRemindedToday: prefs.getString(lastReminderDateKey) == todayKey,
     offDay: offDay,
     hasLogToday: hasLog,

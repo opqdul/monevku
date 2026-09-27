@@ -17,6 +17,7 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final error = await SyncScheduler.ensureScheduled(
     reminderHour: prefs.getInt(reminderHourKey) ?? 19,
+    reminderMinute: prefs.getInt(reminderMinuteKey) ?? 0,
   );
   await prefs.setString(backgroundSyncErrorKey, error ?? '');
   if (error != null) {

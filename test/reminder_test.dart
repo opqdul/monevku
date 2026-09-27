@@ -5,28 +5,59 @@ void main() {
   group('keputusan pengingat logbook', () {
     ReminderDecision decide({
       int nowHour = 19,
+      int nowMinute = 0,
       int reminderHour = 19,
+      int reminderMinute = 0,
       bool alreadyReminded = false,
       bool offDay = false,
       bool hasLog = false,
-      bool lateAllowed = false,
     }) =>
         LogbookReminder.decide(
-          nowHour: nowHour,
-          reminderHour: reminderHour,
+          nowMinutes: nowHour * 60 + nowMinute,
+          reminderMinutes: reminderHour * 60 + reminderMinute,
           alreadyRemindedToday: alreadyReminded,
           offDay: offDay,
           hasLogToday: hasLog,
-          lateAllowed: lateAllowed,
         );
 
-    test('dikirim saat jam cocok dan logbook belum diisi', () {
+    test('dikirim saat tepat waktu dan logbook belum diisi', () {
       expect(decide(), ReminderDecision.send);
     });
 
-    test('tidak dikirim di luar jam pengingat', () {
-      expect(decide(nowHour: 18), ReminderDecision.wrongHour);
-      expect(decide(nowHour: 20), ReminderDecision.wrongHour);
+    test('menit pengingat dihormati, bukan dibulatkan ke jam', () {
+      // Kasus yang dilaporkan: pengingat 08:40 tidak boleh menjadi 08:00.
+      expect(
+        decide(nowHour: 8, nowMinute: 0, reminderHour: 8, reminderMinute: 40),
+        ReminderDecision.tooEarly,
+      );
+      expect(
+        decide(nowHour: 8, nowMinute: 39, reminderHour: 8, reminderMinute: 40),
+        ReminderDecision.tooEarly,
+      );
+      expect(
+        decide(nowHour: 8, nowMinute: 40, reminderHour: 8, reminderMinute: 40),
+        ReminderDecision.send,
+      );
+    });
+
+    test('tugas latar yang tertunda tetap boleh mengirim pengingat', () {
+      expect(
+        decide(nowHour: 8, nowMinute: 55, reminderHour: 8, reminderMinute: 40),
+        ReminderDecision.send,
+        reason: 'tugas latar sering ditunda beberapa menit',
+      );
+      expect(decide(nowHour: 22, reminderMinute: 0), ReminderDecision.send);
+    });
+
+    test('belum waktunya tidak dikirim', () {
+      expect(
+        decide(nowHour: 18, nowMinute: 30, reminderHour: 19),
+        ReminderDecision.tooEarly,
+      );
+      expect(
+        decide(nowHour: 7, nowMinute: 0, reminderHour: 19),
+        ReminderDecision.tooEarly,
+      );
     });
 
     test('tidak dikirim dua kali di hari yang sama', () {
@@ -41,45 +72,10 @@ void main() {
       expect(decide(offDay: true), ReminderDecision.offDay);
     });
 
-    test('sudah diisi lebih kuat daripada sudah diingatkan', () {
-      expect(
-        decide(alreadyReminded: true, hasLog: true),
-        ReminderDecision.alreadyReminded,
-      );
-    });
-
-    test('jam pengingat kustom tetap dihormati', () {
-      expect(decide(nowHour: 7, reminderHour: 7), ReminderDecision.send);
-      expect(decide(nowHour: 7, reminderHour: 19), ReminderDecision.wrongHour);
-    });
-
-    test('pengingat susulan boleh dikirim setelah jamnya lewat', () {
-      expect(
-        decide(nowHour: 22, lateAllowed: true),
-        ReminderDecision.send,
-        reason: 'tugas latar sering ditunda, jadi pengingat harus bisa menyusul',
-      );
-    });
-
-    test('pengingat susulan tidak dikirim sebelum jamnya', () {
-      expect(
-        decide(nowHour: 7, reminderHour: 19, lateAllowed: true),
-        ReminderDecision.wrongHour,
-      );
-    });
-
-    test('pengingat susulan tetap menahan kalau sudah diingatkan', () {
-      expect(
-        decide(nowHour: 22, lateAllowed: true, alreadyReminded: true),
-        ReminderDecision.alreadyReminded,
-      );
-    });
-
-    test('pengingat susulan tetap menahan kalau logbook sudah diisi', () {
-      expect(
-        decide(nowHour: 22, lateAllowed: true, hasLog: true),
-        ReminderDecision.alreadyFilled,
-      );
+    test('waktu dihitung dalam menit sejak tengah malam', () {
+      expect(LogbookReminder.minutesOf(DateTime(2026, 9, 26, 8, 40)), 520);
+      expect(LogbookReminder.minutesOf(DateTime(2026, 9, 26, 0, 0)), 0);
+      expect(LogbookReminder.minutesOf(DateTime(2026, 9, 26, 23, 59)), 1439);
     });
 
     test('kunci tanggal selalu dua digit', () {

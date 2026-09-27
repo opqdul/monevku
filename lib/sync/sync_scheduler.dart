@@ -11,11 +11,14 @@ class SyncScheduler {
   /// Mengembalikan pesan kesalahan kalau penjadwalan gagal, supaya pemanggil bisa
   /// menampilkannya. Sebelumnya kesalahan di sini ditelan diam-diam sehingga
   /// sinkronisasi latar tidak pernah berjalan tanpa ada yang tahu.
-  static Future<String?> ensureScheduled({required int reminderHour}) async {
+  static Future<String?> ensureScheduled({
+    required int reminderHour,
+    required int reminderMinute,
+  }) async {
     try {
       await Workmanager().initialize(callbackDispatcher);
       await schedulePeriodicSync();
-      await scheduleDailyReminder(reminderHour);
+      await scheduleDailyReminder(reminderHour, reminderMinute);
       return null;
     } catch (error) {
       return error.toString();

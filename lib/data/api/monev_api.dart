@@ -13,6 +13,22 @@ const ssoBase = 'https://account.kemnaker.go.id';
 const _skipAuthHeader = 'X-Skip-Auth';
 const _retriedFlag = 'retried-after-refresh';
 
+/// Penampung callback pemulihan sesi. Dipakai karena interceptor dipasang
+/// sebelum objek MonevApi-nya ada.
+class _SessionLostHandler {
+  Future<bool> Function()? callback;
+
+  Future<bool> call() async {
+    final handler = callback;
+    if (handler == null) return false;
+    try {
+      return await handler();
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
 // Beberapa layanan Kemnaker memeriksa User-Agent, jadi dipakai UA browser yang wajar.
 const browserUserAgent =
     'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -59,15 +75,30 @@ class TokenStore {
 }
 
 class MonevApi {
-  MonevApi._(this._dio, this._refreshDio, this._ssoDio, this.tokenStore, this.cookieJar);
+  MonevApi._(
+    this._dio,
+    this._refreshDio,
+    this._ssoDio,
+    this.tokenStore,
+    this.cookieJar,
+    this._sessionLost,
+  );
 
   final Dio _dio;
   final Dio _refreshDio;
   final Dio _ssoDio;
   final TokenStore tokenStore;
   final PersistCookieJar cookieJar;
+  final _SessionLostHandler _sessionLost;
+
+  /// Dipanggil saat token tidak bisa diperpanjang. Kalau berhasil memulihkan
+  /// sesi (misalnya lewat login ulang memakai kredensial tersimpan), permintaan
+  /// yang gagal akan dicoba lagi.
+  set onSessionLost(Future<bool> Function()? handler) =>
+      _sessionLost.callback = handler;
 
   static Future<MonevApi> create() async {
+    final sessionLost = _SessionLostHandler();
     final dir = await getApplicationSupportDirectory();
     final cookieJar = PersistCookieJar(storage: FileStorage('${dir.path}/cookies'));
     final ssoCookieJar =
@@ -112,7 +143,8 @@ class MonevApi {
           final options = error.requestOptions;
           final alreadyRetried = options.extra[_retriedFlag] == true;
           if (error.response?.statusCode == 401 && !alreadyRetried) {
-            final refreshed = await _refreshTokenWith(refreshDio, tokenStore);
+            var refreshed = await _refreshTokenWith(refreshDio, tokenStore);
+            refreshed ??= await sessionLost.call() ? tokenStore.token : null;
             if (refreshed != null) {
               try {
                 final retry = options;
@@ -130,7 +162,7 @@ class MonevApi {
       ),
     );
 
-    return MonevApi._(dio, refreshDio, ssoDio, tokenStore, cookieJar)
+    return MonevApi._(dio, refreshDio, ssoDio, tokenStore, cookieJar, sessionLost)
       ..enableDebugLogging();
   }
 

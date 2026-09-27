@@ -1061,12 +1061,14 @@ class ReminderSettingsCard extends StatefulWidget {
 
 class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
   int _hour = 19;
+  int _minute = 0;
   bool? _permission;
   bool _busy = false;
   String? _syncError;
   String? _workerError;
   DateTime? _lastBackgroundSync;
   DateTime? _lastReminder;
+  DateTime? _lastAutoLogin;
 
   @override
   void initState() {
@@ -1079,10 +1081,13 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     // Nilai ditulis oleh worker di isolate lain, jadi cache lokal harus disegarkan.
     await prefs.reload();
     final hour = prefs.getInt(reminderHourKey) ?? 19;
+    final minute = prefs.getInt(reminderMinuteKey) ?? 0;
     final stored = prefs.getString(backgroundSyncErrorKey) ?? '';
     final lastSync = DateTime.tryParse(prefs.getString(lastBackgroundSyncKey) ?? '');
     final lastReminder =
         DateTime.tryParse(prefs.getString(lastReminderDateKey) ?? '');
+    final lastAutoLogin =
+        DateTime.tryParse(prefs.getString(autoLoginLastSuccessKey) ?? '');
     final workerError = prefs.getString(backgroundWorkerErrorKey) ?? '';
     bool? granted;
     try {
@@ -1093,36 +1098,44 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     if (!mounted) return;
     setState(() {
       _hour = hour;
+      _minute = minute;
       _permission = granted;
       _syncError = stored.isEmpty ? null : stored;
       _workerError = workerError.isEmpty ? null : workerError;
       _lastBackgroundSync = lastSync?.toLocal();
       _lastReminder = lastReminder;
+      _lastAutoLogin = lastAutoLogin?.toLocal();
     });
   }
 
   Future<void> _pickHour() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay(hour: _hour, minute: 0),
+      initialTime: TimeOfDay(hour: _hour, minute: _minute),
       helpText: 'Jam pengingat logbook',
     );
     if (picked == null) return;
     setState(() => _busy = true);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(reminderHourKey, picked.hour);
-    final error = await SyncScheduler.ensureScheduled(reminderHour: picked.hour);
+    await prefs.setInt(reminderMinuteKey, picked.minute);
+    final error = await SyncScheduler.ensureScheduled(
+      reminderHour: picked.hour,
+      reminderMinute: picked.minute,
+    );
     await prefs.setString(backgroundSyncErrorKey, error ?? '');
     if (!mounted) return;
     setState(() {
       _hour = picked.hour;
+      _minute = picked.minute;
       _busy = false;
       _syncError = error;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Pengingat disetel ke ${picked.hour.toString().padLeft(2, '0')}:00 WIB',
+          'Pengingat disetel ke ${picked.hour.toString().padLeft(2, '0')}:'
+          '${picked.minute.toString().padLeft(2, '0')} WIB',
         ),
       ),
     );
@@ -1161,7 +1174,8 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
       children: [
         GroupRow(
           label: 'Jam pengingat',
-          value: '${_hour.toString().padLeft(2, '0')}:00 WIB',
+          value: '${_hour.toString().padLeft(2, '0')}:'
+              '${_minute.toString().padLeft(2, '0')} WIB',
           onTap: _busy ? null : _pickHour,
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -1198,6 +1212,11 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
         GroupRow(
           label: 'Pengingat terakhir dikirim',
           value: _lastReminder == null ? 'Belum pernah' : formatDate(_lastReminder),
+          showDivider: true,
+        ),
+        GroupRow(
+          label: 'Auto login terakhir',
+          value: _lastAutoLogin == null ? 'Belum pernah' : formatTime(_lastAutoLogin!),
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
