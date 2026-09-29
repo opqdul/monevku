@@ -126,6 +126,7 @@ void callbackDispatcher() {
         );
       } else {
         await _notifyChanges(prefs, logs, announcements);
+        await _maybePeriodicRemind(prefs, logs, home, now);
       }
     } catch (error) {
       // Kesalahan disimpan supaya bisa dilihat pengguna, bukan ditelan diam-diam.
@@ -149,6 +150,11 @@ Future<void> _maybeRemind(
   final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
   final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
 
+  if (offDay || hasLog) {
+    await NotificationService.instance.cancelReminder();
+    return;
+  }
+
   final decision = calc.LogbookReminder.decide(
     nowMinutes: calc.LogbookReminder.minutesOf(now),
     reminderMinutes: hour * 60 + minute,
@@ -162,6 +168,35 @@ Future<void> _maybeRemind(
   await NotificationService.instance
       .showLogbookReminder(formatCountdown(midnight.difference(now)));
   await prefs.setString(lastReminderDateKey, todayKey);
+}
+
+Future<void> _maybePeriodicRemind(
+  SharedPreferences prefs,
+  List<dynamic> logs,
+  dynamic home,
+  DateTime now,
+) async {
+  final hour = prefs.getInt(reminderHourKey) ?? 19;
+  final minute = prefs.getInt(reminderMinuteKey) ?? 0;
+  final todayKey = calc.dateKey(now);
+  final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
+  final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
+
+  if (offDay || hasLog) {
+    await NotificationService.instance.cancelReminder();
+    return;
+  }
+
+  final nowMinutes = calc.LogbookReminder.minutesOf(now);
+  final reminderMinutes = hour * 60 + minute;
+
+  // Jika sudah melewati jam pengingat dan logbook belum diisi, perbarui notifikasi pengingat
+  if (nowMinutes >= reminderMinutes) {
+    final midnight = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    await NotificationService.instance
+        .showLogbookReminder(formatCountdown(midnight.difference(now)));
+    await prefs.setString(lastReminderDateKey, todayKey);
+  }
 }
 
 Future<void> _notifyChanges(

@@ -192,4 +192,26 @@ void main() {
       expect(UmkDefaults.lookup(code: '9999'), isNull);
     });
   });
+
+  group('statusToKind', () {
+    test('mengenali variasi izin dan on_leave', () {
+      expect(statusToKind('ON_LEAVE'), DayKind.leave);
+      expect(statusToKind('on_leave'), DayKind.leave);
+      expect(statusToKind('LEAVE'), DayKind.leave);
+      expect(statusToKind('IZIN'), DayKind.leave);
+      expect(statusToKind('PERMISSION'), DayKind.leave);
+      expect(statusToKind('SICK'), DayKind.leave);
+      expect(statusToKind('SAKIT'), DayKind.leave);
+      expect(statusToKind('CUTI'), DayKind.leave);
+    });
+
+    test('mengenali hadir dan tidak hadir', () {
+      expect(statusToKind('PRESENT'), DayKind.present);
+      expect(statusToKind('HADIR'), DayKind.present);
+      expect(statusToKind('ABSENT'), DayKind.absent);
+      expect(statusToKind('ALPA'), DayKind.absent);
+      expect(statusToKind('TIDAK_HADIR'), DayKind.absent);
+      expect(statusToKind('UNKNOWN_XYZ'), DayKind.unknown);
+    });
+  });
 }

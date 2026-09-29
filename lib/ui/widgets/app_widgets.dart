@@ -293,7 +293,7 @@ class SectionHeader extends StatelessWidget {
                   ),
             ),
           ),
-          ?trailing,
+          if (trailing != null) trailing!,
         ],
       ),
     );
@@ -388,7 +388,7 @@ class GroupRow extends StatelessWidget {
                 ),
               ),
             ],
-            ?trailing,
+            if (trailing != null) trailing!,
             if (onTap != null) ...[
               const SizedBox(width: AppSpacing.xs),
               Icon(Icons.chevron_right_rounded, size: 20, color: scheme.outline),

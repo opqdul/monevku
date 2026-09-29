@@ -254,7 +254,8 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
         .where((day) => !day.date.isAfter(today) && day.kind == DayKind.leave)
         .length;
 
-    final status = _statusOf(home: home, log: todayLog);
+    final todayAtt = attendance.where((att) => _dateKey(att.date) == todayKey).firstOrNull;
+    final status = _statusOf(home: home, log: todayLog, attendance: todayAtt);
     final midnight = DateTime(today.year, today.month, today.day)
         .add(const Duration(days: 1));
 
@@ -353,20 +354,39 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
 
   Future<Set<int>> _readIds() => ReadStore.instance.announcementIds();
 
-  LogbookStatus _statusOf({HomeStatus? home, DailyLog? log}) {
+  LogbookStatus _statusOf({HomeStatus? home, DailyLog? log, Attendance? attendance}) {
     if (home?.isHoliday == true || home?.isScheduledOffDay == true) {
       return LogbookStatus.offDay;
     }
-    if (log == null) return LogbookStatus.empty;
-    switch (log.state.toUpperCase()) {
-      case 'APPROVED':
-        return LogbookStatus.approved;
-      case 'REJECTED':
-        return LogbookStatus.rejected;
-      default:
-        return LogbookStatus.pending;
+    if (log == null && attendance == null) return LogbookStatus.empty;
+
+    final normLog = log?.state.trim().toUpperCase();
+    final normAppr = attendance?.approvalStatus?.trim().toUpperCase();
+
+    if (_isNeedAction(normLog) || _isNeedAction(normAppr)) {
+      return LogbookStatus.needAction;
     }
+    if (normLog == 'REJECTED' ||
+        normLog == 'DITOLAK' ||
+        normAppr == 'REJECTED' ||
+        normAppr == 'DITOLAK') {
+      return LogbookStatus.rejected;
+    }
+    if (normLog == 'APPROVED' ||
+        normLog == 'DISETUJUI' ||
+        normAppr == 'APPROVED' ||
+        normAppr == 'DISETUJUI') {
+      return LogbookStatus.approved;
+    }
+    return LogbookStatus.pending;
   }
+
+  static bool _isNeedAction(String? state) =>
+      state == 'REVISION' ||
+      state == 'REVISI' ||
+      state == 'NEED_ACTION' ||
+      state == 'ACTION_REQUIRED' ||
+      state == 'PERLU_TINDAKAN';
 
   (DateTime, DateTime, int) _resolvePeriod(Profile profile) {
     final start = profile.startDate ?? serverNow;

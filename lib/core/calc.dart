@@ -285,18 +285,28 @@ bool shouldNotifySessionExpired({
     lastNoticeDate != todayKey;
 
 DayKind statusToKind(String? status) {
-  switch (status?.toUpperCase()) {
+  switch (status?.trim().toUpperCase()) {
     case 'PRESENT':
     case 'HADIR':
+    case 'HADIR_KERJA':
+    case 'IN_OFFICE':
+    case 'WFO':
+    case 'WFH':
       return DayKind.present;
     case 'LEAVE':
+    case 'ON_LEAVE':
+    case 'ONLEAVE':
     case 'PERMISSION':
     case 'IZIN':
     case 'SICK':
     case 'SAKIT':
+    case 'CUTI':
+    case 'DISPENSATION':
+    case 'DISPENSASI':
       return DayKind.leave;
     case 'ABSENT':
     case 'ALPA':
+    case 'ALPHA':
     case 'TIDAK_HADIR':
       return DayKind.absent;
     default:
@@ -309,14 +319,132 @@ String dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-'
     '${date.day.toString().padLeft(2, '0')}';
 
+/// 8 Status Kehadiran Resmi MagangHub:
+/// 1. Hadir disetujui (✔)
+/// 2. Izin disetujui (—)
+/// 3. Tidak Hadir (●)
+/// 4. Kehadiran Ditolak (✖)
+/// 5. Perlu Tindakan Anda (▲)
+/// 6. Menunggu Tindakan Mentor (◆)
+/// 7. Belum Diisi (○)
+/// 8. Hari Libur (■)
+enum PresenceStatus {
+  hadirDisetujui,
+  izinDisetujui,
+  tidakHadir,
+  kehadiranDitolak,
+  perluTindakanAnda,
+  menungguMentor,
+  belumDiisi,
+  hariLibur;
+
+  String get label => switch (this) {
+        PresenceStatus.hadirDisetujui => 'Hadir disetujui',
+        PresenceStatus.izinDisetujui => 'Izin disetujui',
+        PresenceStatus.tidakHadir => 'Tidak Hadir',
+        PresenceStatus.kehadiranDitolak => 'Kehadiran Ditolak',
+        PresenceStatus.perluTindakanAnda => 'Perlu Tindakan Anda',
+        PresenceStatus.menungguMentor => 'Menunggu Tindakan Mentor',
+        PresenceStatus.belumDiisi => 'Belum Diisi',
+        PresenceStatus.hariLibur => 'Hari Libur',
+      };
+
+  String get symbol => switch (this) {
+        PresenceStatus.hadirDisetujui => '✔',
+        PresenceStatus.izinDisetujui => '—',
+        PresenceStatus.tidakHadir => '●',
+        PresenceStatus.kehadiranDitolak => '✖',
+        PresenceStatus.perluTindakanAnda => '▲',
+        PresenceStatus.menungguMentor => '◆',
+        PresenceStatus.belumDiisi => '○',
+        PresenceStatus.hariLibur => '■',
+      };
+}
+
 /// Nada warna sel kalender riwayat.
 ///
 /// Dipisah dari tampilan supaya keputusannya bisa diuji: kehadiran yang belum
 /// direview mentor tidak boleh tampil sebagai hijau.
-enum CalendarTone { approved, pending, leave, missed, off, upcoming }
+enum CalendarTone { approved, pending, leave, missed, off, upcoming, needAction, rejected }
 
 class CalendarDay {
   const CalendarDay._();
+
+  static PresenceStatus resolvePresence({
+    required DayKind? kind,
+    String? approvalStatus,
+    String? logState,
+    required bool hasLog,
+    required bool isHoliday,
+    required bool isWeekend,
+    required bool isPast,
+  }) {
+    final normApproval = approvalStatus?.trim().toUpperCase();
+    final normLogState = logState?.trim().toUpperCase();
+
+    // 1. Perlu Tindakan Anda (revisi / tindakan peserta)
+    if (_isNeedAction(normApproval) || _isNeedAction(normLogState)) {
+      return PresenceStatus.perluTindakanAnda;
+    }
+
+    // 2. Kehadiran Ditolak
+    if (_isRejected(normApproval) || _isRejected(normLogState)) {
+      return PresenceStatus.kehadiranDitolak;
+    }
+
+    // 3. Menunggu Tindakan Mentor
+    if (_isPending(normApproval) || _isPending(normLogState)) {
+      return PresenceStatus.menungguMentor;
+    }
+
+    // 4. Hari libur atau akhir pekan tanpa ada kehadiran/laporan
+    if (kind == null && !hasLog && (isHoliday || isWeekend)) {
+      return PresenceStatus.hariLibur;
+    }
+
+    // 5. Sudah disetujui
+    final isApproved = normApproval == 'APPROVED' ||
+        normApproval == 'DISETUJUI' ||
+        normLogState == 'APPROVED';
+
+    if (isApproved) {
+      if (kind == DayKind.leave) return PresenceStatus.izinDisetujui;
+      if (kind == DayKind.absent) return PresenceStatus.tidakHadir;
+      return PresenceStatus.hadirDisetujui;
+    }
+
+    // 6. Kalau ada laporan atau kehadiran tercatat tapi approval belum jelas
+    if (hasLog || kind == DayKind.present || kind == DayKind.unknown) {
+      return PresenceStatus.menungguMentor;
+    }
+
+    if (kind == DayKind.leave) {
+      return PresenceStatus.menungguMentor;
+    }
+
+    if (kind == DayKind.absent) {
+      return PresenceStatus.tidakHadir;
+    }
+
+    // 7. Hari kerja tanpa laporan
+    return isPast ? PresenceStatus.tidakHadir : PresenceStatus.belumDiisi;
+  }
+
+  static bool _isNeedAction(String? state) =>
+      state == 'REVISION' ||
+      state == 'REVISI' ||
+      state == 'NEED_ACTION' ||
+      state == 'ACTION_REQUIRED' ||
+      state == 'PERLU_TINDAKAN';
+
+  static bool _isRejected(String? state) =>
+      state == 'REJECTED' || state == 'DITOLAK';
+
+  static bool _isPending(String? state) =>
+      state == 'PENDING' ||
+      state == 'WAITING_MENTOR' ||
+      state == 'SUBMITTED' ||
+      state == 'MENUNGGU';
 
   static CalendarTone tone({
     required DayKind? kind,

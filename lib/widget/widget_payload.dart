@@ -55,27 +55,56 @@ class WidgetPayload {
     final today = DateTime(now.year, now.month, now.day);
     final todayKey = _key(today);
     final todayLog = logs.where((log) => _key(log.date) == todayKey).firstOrNull;
+    final todayAtt = attendance.where((att) => _key(att.date) == todayKey).firstOrNull;
     final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
+
+    final normLog = todayLog?.state.trim().toUpperCase();
+    final normAppr = todayAtt?.approvalStatus?.trim().toUpperCase();
+
+    final isNeedAction = normLog == 'REVISION' ||
+        normLog == 'REVISI' ||
+        normLog == 'NEED_ACTION' ||
+        normLog == 'ACTION_REQUIRED' ||
+        normLog == 'PERLU_TINDAKAN' ||
+        normAppr == 'REVISION' ||
+        normAppr == 'REVISI' ||
+        normAppr == 'NEED_ACTION' ||
+        normAppr == 'ACTION_REQUIRED' ||
+        normAppr == 'PERLU_TINDAKAN';
+
+    final isRejected = normLog == 'REJECTED' ||
+        normLog == 'DITOLAK' ||
+        normAppr == 'REJECTED' ||
+        normAppr == 'DITOLAK';
+
+    final isApproved = normLog == 'APPROVED' ||
+        normLog == 'DISETUJUI' ||
+        normAppr == 'APPROVED' ||
+        normAppr == 'DISETUJUI';
 
     final status = offDay
         ? 'Hari libur'
-        : todayLog == null
+        : (todayLog == null && todayAtt == null)
             ? 'Belum diisi'
-            : switch (todayLog.state.toUpperCase()) {
-                'APPROVED' => 'Disetujui',
-                'REJECTED' => 'Ditolak',
-                _ => 'Menunggu review',
-              };
+            : isNeedAction
+                ? 'Perlu tindakan Anda'
+                : isRejected
+                    ? 'Kehadiran ditolak'
+                    : isApproved
+                        ? 'Hadir disetujui'
+                        : 'Menunggu review mentor';
 
     final stateKey = offDay
         ? 'off'
-        : todayLog == null
+        : (todayLog == null && todayAtt == null)
             ? 'empty'
-            : switch (todayLog.state.toUpperCase()) {
-                'APPROVED' => 'approved',
-                'REJECTED' => 'rejected',
-                _ => 'pending',
-              };
+            : isNeedAction
+                ? 'need_action'
+                : isRejected
+                    ? 'rejected'
+                    : isApproved
+                        ? 'approved'
+                        : 'pending';
 
     final midnight = today.add(const Duration(days: 1));
     final needsCountdown = todayLog == null && !offDay;

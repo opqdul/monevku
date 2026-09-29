@@ -1,5 +1,6 @@
 import 'package:workmanager/workmanager.dart';
 
+import 'notification_service.dart';
 import 'sync_tasks.dart';
 import 'sync_worker.dart';
 
@@ -16,6 +17,10 @@ class SyncScheduler {
     required int reminderMinute,
   }) async {
     try {
+      await NotificationService.instance.scheduleExactLogbookReminder(
+        hour: reminderHour,
+        minute: reminderMinute,
+      );
       await Workmanager().initialize(callbackDispatcher);
       await schedulePeriodicSync();
       await scheduleDailyReminder(reminderHour, reminderMinute);

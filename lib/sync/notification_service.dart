@@ -11,6 +11,10 @@ class NotificationService {
   static const channelStatus = 'status';
   static const channelAnnouncement = 'pengumuman';
 
+  static const int idReminder = 1001;
+  static const int idStatus = 1002;
+  static const int idAnnouncement = 1003;
+
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
 
   Future<void> init() async {
@@ -29,6 +33,7 @@ class NotificationService {
         channelReminder,
         'Pengingat logbook',
         description: 'Pengingat mengisi laporan harian sebelum batas 23:59 WIB',
+        importance: Importance.max,
       ),
     );
     await android?.createNotificationChannel(
@@ -50,8 +55,9 @@ class NotificationService {
   Future<bool> requestPermission() async {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    final granted = await android?.requestNotificationsPermission();
-    return granted ?? false;
+    final notifGranted = await android?.requestNotificationsPermission();
+    final exactAlarmGranted = await android?.requestExactAlarmsPermission();
+    return (notifGranted ?? false) && (exactAlarmGranted ?? true);
   }
 
   /// Status izin notifikasi saat ini, tanpa meminta ulang.
@@ -59,6 +65,76 @@ class NotificationService {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     return await android?.areNotificationsEnabled() ?? false;
+  }
+
+  /// Menjadwalkan pengingat jam tertentu secara presisi (Exact Alarm) menggunakan
+  /// AlarmManager Android (zonedSchedule), kebal terhadap Doze Mode.
+  Future<void> scheduleExactLogbookReminder({
+    required int hour,
+    required int minute,
+  }) async {
+    try {
+      final now = tz.TZDateTime.now(tz.local);
+      var scheduledDate = tz.TZDateTime(
+        tz.local,
+        now.year,
+        now.month,
+        now.day,
+        hour,
+        minute,
+      );
+      if (scheduledDate.isBefore(now)) {
+        scheduledDate = scheduledDate.add(const Duration(days: 1));
+      }
+
+      final midnight = tz.TZDateTime(
+        tz.local,
+        scheduledDate.year,
+        scheduledDate.month,
+        scheduledDate.day,
+        23,
+        59,
+      );
+      final remainingDuration = midnight.difference(scheduledDate);
+      final hoursRemaining = remainingDuration.inHours;
+      final minutesRemaining = remainingDuration.inMinutes % 60;
+      final remainingStr = hoursRemaining > 0
+          ? '$hoursRemaining jam $minutesRemaining menit'
+          : '$minutesRemaining menit';
+
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          channelReminder,
+          'Pengingat logbook',
+          channelDescription:
+              'Pengingat mengisi laporan harian sebelum batas 23:59 WIB',
+          importance: Importance.max,
+          priority: Priority.high,
+          styleInformation: BigTextStyleInformation(
+            'Sisa waktu sampai 23:59 WIB: $remainingStr. Ketuk untuk mengisi logbook sekarang.',
+          ),
+        ),
+      );
+
+      await _plugin.zonedSchedule(
+        id: idReminder,
+        title: 'Logbook hari ini belum diisi',
+        body: 'Sisa waktu sampai 23:59 WIB: $remainingStr',
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        matchDateTimeComponents: DateTimeComponents.time,
+      );
+    } catch (_) {
+      // Alarm presisi opsional jika perangkat membatasi
+    }
+  }
+
+  /// Batalkan notifikasi pengingat jika logbook sudah diisi atau hari libur.
+  Future<void> cancelReminder() async {
+    try {
+      await _plugin.cancel(id: idReminder);
+    } catch (_) {}
   }
 
   /// Mengirim satu contoh untuk tiap kanal, dipakai tombol uji di halaman Akun.
@@ -69,21 +145,23 @@ class NotificationService {
   }
 
   Future<void> showLogbookReminder(String remaining) => _show(
-        id: 1001,
+        id: idReminder,
         channel: channelReminder,
         title: 'Logbook hari ini belum diisi',
         body: 'Sisa waktu sampai 23:59 WIB: $remaining',
+        importance: Importance.max,
+        priority: Priority.high,
       );
 
   Future<void> showStatusChange(String message) => _show(
-        id: 1002,
+        id: idStatus,
         channel: channelStatus,
         title: 'Status logbook berubah',
         body: message,
       );
 
   Future<void> showNewAnnouncement(String title, int count) => _show(
-        id: 1003,
+        id: idAnnouncement,
         channel: channelAnnouncement,
         title: 'Pengumuman baru',
         body: count > 1 ? '$count pengumuman baru' : title,
@@ -94,13 +172,15 @@ class NotificationService {
     required String channel,
     required String title,
     required String body,
+    Importance importance = Importance.defaultImportance,
+    Priority priority = Priority.defaultPriority,
   }) async {
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         channel,
         channel,
-        importance: Importance.defaultImportance,
-        priority: Priority.defaultPriority,
+        importance: importance,
+        priority: priority,
         styleInformation: BigTextStyleInformation(body),
       ),
     );

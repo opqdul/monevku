@@ -7,7 +7,7 @@ import '../theme/app_colors.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/soft_card.dart';
 
-enum LogbookStatus { empty, pending, approved, rejected, offDay }
+enum LogbookStatus { empty, pending, needAction, approved, rejected, offDay }
 
 class AnnouncementPreview {
   const AnnouncementPreview({
@@ -249,7 +249,7 @@ class _Header extends StatelessWidget {
               width: 44,
               height: 44,
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => fallback,
+              errorBuilder: (context, error, stackTrace) => fallback,
               loadingBuilder: (context, child, progress) =>
                   progress == null ? child : fallback,
             ),
@@ -314,9 +314,10 @@ class _TodayHero extends StatelessWidget {
 
     final (label, icon) = switch (data.logbookStatus) {
       LogbookStatus.empty => ('Belum diisi', Icons.edit_note_rounded),
-      LogbookStatus.pending => ('Menunggu review', Icons.hourglass_top_rounded),
-      LogbookStatus.approved => ('Disetujui', Icons.verified_rounded),
-      LogbookStatus.rejected => ('Ditolak', Icons.report_gmailerrorred_rounded),
+      LogbookStatus.pending => ('Menunggu review mentor', Icons.hourglass_top_rounded),
+      LogbookStatus.needAction => ('Perlu tindakan Anda', Icons.warning_amber_rounded),
+      LogbookStatus.approved => ('Hadir disetujui', Icons.verified_rounded),
+      LogbookStatus.rejected => ('Kehadiran ditolak', Icons.report_gmailerrorred_rounded),
       LogbookStatus.offDay => ('Hari libur', Icons.beach_access_rounded),
     };
 
@@ -344,6 +345,8 @@ class _TodayHero extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (data.logbookStatus == LogbookStatus.needAction)
+                Icon(Icons.warning_amber_rounded, size: 20, color: status.warning),
               if (data.logbookStatus == LogbookStatus.rejected)
                 Icon(Icons.priority_high_rounded, size: 20, color: status.danger),
             ],

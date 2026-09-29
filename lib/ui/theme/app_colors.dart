@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/calc.dart' show CalendarTone;
+import '../../core/calc.dart' show CalendarTone, PresenceStatus;
 
 /// Palet pastel cerah.
 ///
@@ -181,10 +181,100 @@ extension PastelPaletteX on BuildContext {
           background: palette.softDanger,
           foreground: palette.onSoftDanger
         ),
+      CalendarTone.rejected => (
+          background: palette.softDanger,
+          foreground: palette.onSoftDanger
+        ),
+      CalendarTone.needAction => (
+          background: palette.mango,
+          foreground: palette.onMango
+        ),
       CalendarTone.off => (background: palette.neutral, foreground: palette.onNeutral),
       CalendarTone.upcoming => (
           background: null,
           foreground: scheme.onSurfaceVariant
+        ),
+    };
+  }
+
+  /// Visual lengkap (warna, ikon, simbol) untuk 8 status kehadiran MagangHub.
+  ({Color? background, Color foreground, Color accent, IconData icon, String symbol, String label})
+      presenceVisual(PresenceStatus status) {
+    final palette = pastel;
+    final scheme = Theme.of(this).colorScheme;
+    final isDark = Theme.of(this).brightness == Brightness.dark;
+
+    final greenAccent = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final redAccent = isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
+    final orangeAccent = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+    final blueAccent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    final slateAccent = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final darkSquareAccent = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B);
+
+    return switch (status) {
+      PresenceStatus.hadirDisetujui => (
+          background: palette.mint,
+          foreground: palette.onMint,
+          accent: greenAccent,
+          icon: Icons.check_rounded,
+          symbol: '✔',
+          label: status.label,
+        ),
+      PresenceStatus.izinDisetujui => (
+          background: palette.mint,
+          foreground: palette.onMint,
+          accent: greenAccent,
+          icon: Icons.remove_rounded,
+          symbol: '—',
+          label: status.label,
+        ),
+      PresenceStatus.tidakHadir => (
+          background: palette.softDanger,
+          foreground: palette.onSoftDanger,
+          accent: redAccent,
+          icon: Icons.circle,
+          symbol: '●',
+          label: status.label,
+        ),
+      PresenceStatus.kehadiranDitolak => (
+          background: palette.softDanger,
+          foreground: palette.onSoftDanger,
+          accent: redAccent,
+          icon: Icons.close_rounded,
+          symbol: '✖',
+          label: status.label,
+        ),
+      PresenceStatus.perluTindakanAnda => (
+          background: palette.mango,
+          foreground: palette.onMango,
+          accent: orangeAccent,
+          icon: Icons.change_history_rounded,
+          symbol: '▲',
+          label: status.label,
+        ),
+      PresenceStatus.menungguMentor => (
+          background: palette.lilac,
+          foreground: palette.onLilac,
+          accent: blueAccent,
+          icon: Icons.diamond_rounded,
+          symbol: '◆',
+          label: status.label,
+        ),
+      PresenceStatus.belumDiisi => (
+          background: null,
+          foreground: scheme.onSurfaceVariant,
+          accent: slateAccent,
+          icon: Icons.radio_button_unchecked_rounded,
+          symbol: '○',
+          label: status.label,
+        ),
+      PresenceStatus.hariLibur => (
+          background: palette.neutral,
+          foreground: palette.onNeutral,
+          accent: darkSquareAccent,
+          icon: Icons.square_rounded,
+          symbol: '■',
+          label: status.label,
         ),
     };
   }

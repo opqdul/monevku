@@ -160,6 +160,11 @@ class _MainTabsState extends ConsumerState<_MainTabs> with WidgetsBindingObserve
       final todayKey = calc.dateKey(now);
       final status = state.view.logbookStatus;
 
+      if (status != LogbookStatus.empty) {
+        await NotificationService.instance.cancelReminder();
+        return;
+      }
+
       final decision = calc.LogbookReminder.decide(
         nowMinutes: calc.LogbookReminder.minutesOf(now),
         reminderMinutes: hour * 60 + minute,

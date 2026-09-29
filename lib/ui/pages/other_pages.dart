@@ -164,11 +164,23 @@ class RiwayatPage extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
-        Text(
-          'Hijau hadir dan sudah disetujui, kuning menunggu review, '
-          'merah tidak hadir atau terlewat, abu libur.',
-          style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+        const SizedBox(height: AppSpacing.lg),
+        const SectionHeader(title: 'Keterangan status kehadiran'),
+        GroupCard(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.md,
+          ),
+          children: [
+            Wrap(
+              spacing: AppSpacing.lg,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final status in calc.PresenceStatus.values)
+                  _LegendItem(status: status),
+              ],
+            ),
+          ],
         ),
       ],
     );
@@ -225,6 +237,138 @@ class _SummaryChip extends StatelessWidget {
   }
 }
 
+class _PresenceIcon extends StatelessWidget {
+  const _PresenceIcon({required this.status, this.size = 16});
+
+  final calc.PresenceStatus status;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final visual = context.presenceVisual(status);
+    final color = visual.accent;
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: switch (status) {
+          calc.PresenceStatus.hadirDisetujui => Icon(
+              Icons.check_rounded,
+              size: size,
+              color: color,
+            ),
+          calc.PresenceStatus.izinDisetujui => Container(
+              width: size * 0.85,
+              height: 3,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+          calc.PresenceStatus.tidakHadir => Container(
+              width: size * 0.7,
+              height: size * 0.7,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+              ),
+            ),
+          calc.PresenceStatus.kehadiranDitolak => Icon(
+              Icons.close_rounded,
+              size: size,
+              color: color,
+            ),
+          calc.PresenceStatus.perluTindakanAnda => CustomPaint(
+              size: Size(size * 0.8, size * 0.72),
+              painter: _TrianglePainter(color: color),
+            ),
+          calc.PresenceStatus.menungguMentor => Transform.rotate(
+              angle: 0.785398, // 45 derajat
+              child: Container(
+                width: size * 0.62,
+                height: size * 0.62,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(1.5),
+                ),
+              ),
+            ),
+          calc.PresenceStatus.belumDiisi => Container(
+              width: size * 0.7,
+              height: size * 0.7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: color, width: 2),
+              ),
+            ),
+          calc.PresenceStatus.hariLibur => Container(
+              width: size * 0.7,
+              height: size * 0.7,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+        },
+      ),
+    );
+  }
+}
+
+class _TrianglePainter extends CustomPainter {
+  const _TrianglePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final path = Path()
+      ..moveTo(size.width / 2, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrianglePainter oldDelegate) =>
+      color != oldDelegate.color;
+}
+
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({required this.status});
+
+  final calc.PresenceStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _PresenceIcon(status: status, size: 15),
+          const SizedBox(width: 6),
+          Text(
+            status.label,
+            style: text.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.date,
@@ -251,52 +395,62 @@ class _DayCell extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
 
     if (date == null || !inPeriod) {
-      return const SizedBox(height: 46);
+      return const SizedBox(height: 48);
     }
 
     final kind = attendance == null ? null : calc.statusToKind(attendance!.status);
-    final review = attendance?.approvalStatus?.toUpperCase();
-    final approved = review == 'APPROVED';
-
-    final tone = calc.CalendarDay.tone(
+    final isWeekend =
+        date!.weekday == DateTime.saturday || date!.weekday == DateTime.sunday;
+    final presence = calc.CalendarDay.resolvePresence(
       kind: kind,
-      approvalApproved: approved,
-      approvalRejected: review == 'REJECTED',
+      approvalStatus: attendance?.approvalStatus,
+      logState: log?.state,
       hasLog: log != null,
       isHoliday: holiday != null,
-      isWeekend:
-          date!.weekday == DateTime.saturday || date!.weekday == DateTime.sunday,
+      isWeekend: isWeekend,
       isPast: isPast,
     );
 
-    // Hari yang belum berjalan tidak diberi lingkaran supaya kalender tidak penuh.
-    final (background: Color? background, :foreground) = context.calendarColors(tone);
+    final visual = context.presenceVisual(presence);
+    final isApproved = presence == calc.PresenceStatus.hadirDisetujui ||
+        presence == calc.PresenceStatus.izinDisetujui;
 
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.radiusControl),
       child: SizedBox(
-        height: 46,
+        height: 48,
         child: Center(
-          child: Container(
-            width: 32,
-            height: 32,
+          child: Stack(
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: background,
-              shape: BoxShape.circle,
-              border: isToday
-                  ? Border.all(color: scheme.primary, width: 2)
-                  : null,
-            ),
-            child: Text(
-              '${date!.day}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: foreground,
-                    fontWeight: approved ? FontWeight.w700 : FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-            ),
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: visual.background,
+                  shape: BoxShape.circle,
+                  border: isToday
+                      ? Border.all(color: scheme.primary, width: 2)
+                      : null,
+                ),
+                child: Text(
+                  '${date!.day}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: visual.foreground,
+                        fontWeight: isApproved ? FontWeight.w700 : FontWeight.w500,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
+              ),
+              Positioned(
+                top: -2,
+                right: -2,
+                child: _PresenceIcon(status: presence, size: 9),
+              ),
+            ],
           ),
         ),
       ),
@@ -311,38 +465,23 @@ Future<void> _openDayDetail(
   DailyLog? log,
   Holiday? holiday,
 }) {
-  final status = context.status;
+  final kind = attendance == null ? null : calc.statusToKind(attendance.status);
+  final isWeekend =
+      date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+  final presence = calc.CalendarDay.resolvePresence(
+    kind: kind,
+    approvalStatus: attendance?.approvalStatus,
+    logState: log?.state,
+    hasLog: log != null,
+    isHoliday: holiday != null,
+    isWeekend: isWeekend,
+    isPast: date.isBefore(DateTime.now()),
+  );
+  final visual = context.presenceVisual(presence);
   final scheme = Theme.of(context).colorScheme;
   final text = Theme.of(context).textTheme;
 
-  final statusLabel = () {
-    if (holiday != null) return 'Libur: ${holiday.name}';
-    if (attendance != null) {
-      final kind = switch (calc.statusToKind(attendance.status)) {
-        calc.DayKind.present => 'Hadir',
-        calc.DayKind.leave => 'Izin',
-        calc.DayKind.absent => 'Tidak hadir',
-        calc.DayKind.unknown => attendance.status,
-      };
-      final review = switch (attendance.approvalStatus?.toUpperCase()) {
-        'APPROVED' => 'disetujui',
-        'PENDING' => 'menunggu review',
-        'REJECTED' => 'ditolak',
-        _ => null,
-      };
-      return [kind, review].whereType<String>().join(', ');
-    }
-    if (log != null) return 'Laporan sudah diisi';
-    return 'Belum ada data';
-  }();
-
-  final statusColor = () {
-    if (holiday != null) return status.neutral;
-    if (attendance?.approvalStatus?.toUpperCase() == 'APPROVED') return status.success;
-    if (attendance?.approvalStatus?.toUpperCase() == 'REJECTED') return status.danger;
-    if (attendance != null || log != null) return status.warning;
-    return status.neutral;
-  }();
+  final holidayLabel = holiday != null ? 'Libur: ${holiday.name}' : null;
 
   return showModalBottomSheet<void>(
     context: context,
@@ -362,9 +501,90 @@ Future<void> _openDayDetail(
         ),
         children: [
           Text(formatFullDate(date), style: text.titleMedium),
-          const SizedBox(height: AppSpacing.xs),
-          Text(statusLabel, style: text.bodyMedium?.copyWith(color: statusColor)),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              _PresenceIcon(status: presence, size: 18),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  holidayLabel ?? presence.label,
+                  style: text.bodyLarge?.copyWith(
+                    color: visual.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (presence == calc.PresenceStatus.perluTindakanAnda) ...[
+            const SizedBox(height: AppSpacing.md),
+            PastelCard(
+              background: context.pastel.mango,
+              foreground: context.pastel.onMango,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline_rounded, size: 20),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Laporan memerlukan revisi atau tindakan dari Anda di situs MagangHub.',
+                      style: text.bodySmall?.copyWith(
+                        color: context.pastel.onMango,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (presence == calc.PresenceStatus.menungguMentor) ...[
+            const SizedBox(height: AppSpacing.md),
+            PastelCard(
+              background: context.pastel.lilac,
+              foreground: context.pastel.onLilac,
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Row(
+                children: [
+                  const Icon(Icons.hourglass_top_rounded, size: 20),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Laporan/kehadiran sudah dikirim dan sedang menunggu review mentor.',
+                      style: text.bodySmall?.copyWith(
+                        color: context.pastel.onLilac,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
+          if (attendance != null) ...[
+            const SectionHeader(
+              title: 'Detail Kehadiran',
+              padding: EdgeInsets.only(bottom: AppSpacing.sm),
+            ),
+            GroupCard(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                GroupRow(
+                  label: 'Status Masuk',
+                  value: attendance.status,
+                  icon: Icons.badge_outlined,
+                ),
+                GroupRow(
+                  label: 'Persetujuan Mentor',
+                  value: attendance.approvalStatus ?? 'Belum ada status',
+                  icon: Icons.verified_user_outlined,
+                  valueColor: visual.accent,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
           if (log != null) ...[
             _DetailBlock('Uraian aktivitas', log.activityLog),
             _DetailBlock('Pembelajaran', log.lessonLearned),
@@ -374,11 +594,12 @@ Future<void> _openDayDetail(
                 'Direview ${formatDate(log.reviewedAt)}',
                 style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
-          ] else
+          ] else if (holiday == null && attendance == null) ...[
             Text(
-              'Tidak ada laporan pada tanggal ini.',
+              'Tidak ada laporan atau kehadiran pada tanggal ini.',
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
+          ],
         ],
       ),
     ),
@@ -1471,7 +1692,7 @@ class _Avatar extends StatelessWidget {
         width: 52,
         height: 52,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
+        errorBuilder: (context, error, stackTrace) => fallback,
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : fallback,
       ),
