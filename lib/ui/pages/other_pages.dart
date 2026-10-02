@@ -52,7 +52,8 @@ class RiwayatPage extends StatelessWidget {
         .length;
 
     final weeks = _buildWeeks(current.periodStart, current.periodEnd);
-    final today = DateTime.now();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -468,6 +469,10 @@ Future<void> _openDayDetail(
   final kind = attendance == null ? null : calc.statusToKind(attendance.status);
   final isWeekend =
       date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+  // Hari ini belum boleh dianggap hari yang sudah lewat, jadi kedua sisi
+  // dibandingkan sebagai tanggal saja tanpa jam.
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
   final presence = calc.CalendarDay.resolvePresence(
     kind: kind,
     approvalStatus: attendance?.approvalStatus,
@@ -475,7 +480,7 @@ Future<void> _openDayDetail(
     hasLog: log != null,
     isHoliday: holiday != null,
     isWeekend: isWeekend,
-    isPast: date.isBefore(DateTime.now()),
+    isPast: DateTime(date.year, date.month, date.day).isBefore(today),
   );
   final visual = context.presenceVisual(presence);
   final scheme = Theme.of(context).colorScheme;

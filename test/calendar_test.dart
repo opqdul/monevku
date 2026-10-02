@@ -120,6 +120,25 @@ void main() {
       expect(pastUnfilled, PresenceStatus.tidakHadir);
     });
 
+    test('3b. Hari yang masih berjalan belum disebut Tidak Hadir', () {
+      // Inti perbaikan: hari ini tidak boleh dianggap hari yang sudah lewat.
+      expect(
+        resolve(kind: DayKind.absent, isPast: false),
+        PresenceStatus.belumDiisi,
+        reason: 'hari ini masih bisa diisi sampai 23:59 WIB',
+      );
+      expect(
+        resolve(kind: null, hasLog: false, isPast: false),
+        PresenceStatus.belumDiisi,
+      );
+      // Setelah harinya benar-benar lewat, barulah menjadi tidak hadir.
+      expect(resolve(kind: DayKind.absent, isPast: true), PresenceStatus.tidakHadir);
+      expect(
+        resolve(kind: null, hasLog: false, isPast: true),
+        PresenceStatus.tidakHadir,
+      );
+    });
+
     test('4. Kehadiran Ditolak (✖)', () {
       final rejectedAttendance =
           resolve(kind: DayKind.present, approvalStatus: 'REJECTED');

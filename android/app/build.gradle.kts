@@ -33,7 +33,7 @@ val hasReleaseSigning = releaseStorePath != null &&
 android {
     namespace = "com.adul.monevku"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "28.2.13676358"
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         isCoreLibraryDesugaringEnabled = true

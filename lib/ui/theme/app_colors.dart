@@ -205,6 +205,7 @@ extension PastelPaletteX on BuildContext {
     final isDark = Theme.of(this).brightness == Brightness.dark;
 
     final greenAccent = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final pinkAccent = isDark ? const Color(0xFFF472B6) : const Color(0xFFDB2777);
     final redAccent = isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
     final orangeAccent = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
     final blueAccent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
@@ -221,9 +222,9 @@ extension PastelPaletteX on BuildContext {
           label: status.label,
         ),
       PresenceStatus.izinDisetujui => (
-          background: palette.mint,
-          foreground: palette.onMint,
-          accent: greenAccent,
+          background: palette.pink,
+          foreground: palette.onPink,
+          accent: pinkAccent,
           icon: Icons.remove_rounded,
           symbol: '—',
           label: status.label,

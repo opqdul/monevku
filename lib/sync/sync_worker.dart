@@ -118,7 +118,7 @@ void callbackDispatcher() {
       debugPrint('[worker] widget diperbarui');
 
       if (task == reminderTaskName) {
-        await _maybeRemind(prefs, logs, home, now);
+        await _applyReminderPlan(prefs, logs, home, now);
         // Daftarkan lagi untuk besok, karena pengingat berupa tugas sekali jalan.
         await scheduleDailyReminder(
           prefs.getInt(reminderHourKey) ?? 19,
@@ -126,7 +126,7 @@ void callbackDispatcher() {
         );
       } else {
         await _notifyChanges(prefs, logs, announcements);
-        await _maybePeriodicRemind(prefs, logs, home, now);
+        await _applyReminderPlan(prefs, logs, home, now);
       }
     } catch (error) {
       // Kesalahan disimpan supaya bisa dilihat pengguna, bukan ditelan diam-diam.
@@ -138,7 +138,13 @@ void callbackDispatcher() {
   });
 }
 
-Future<void> _maybeRemind(
+/// Satu keputusan pengingat untuk dua jalur: tugas terjadwal dan sinkronisasi
+/// berkala.
+///
+/// Alarm presisi dipasang sekali jalan, jadi setiap pemeriksaan sekaligus
+/// memastikan alarm berikutnya tetap terpasang. Ini yang membuat pengingat tidak
+/// mati permanen setelah dibatalkan pada hari yang logbook-nya sudah diisi.
+Future<void> _applyReminderPlan(
   SharedPreferences prefs,
   List<dynamic> logs,
   dynamic home,
@@ -150,52 +156,29 @@ Future<void> _maybeRemind(
   final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
   final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
 
-  if (offDay || hasLog) {
-    await NotificationService.instance.cancelReminder();
-    return;
-  }
-
-  final decision = calc.LogbookReminder.decide(
+  final plan = calc.ReminderPlan.decide(
     nowMinutes: calc.LogbookReminder.minutesOf(now),
     reminderMinutes: hour * 60 + minute,
-    alreadyRemindedToday: prefs.getString(lastReminderDateKey) == todayKey,
+    hasLog: hasLog,
     offDay: offDay,
-    hasLogToday: hasLog,
+    alreadyNotified: prefs.getString(lastReminderDateKey) == todayKey,
   );
-  if (decision != calc.ReminderDecision.send) return;
 
-  final midnight = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
-  await NotificationService.instance
-      .showLogbookReminder(formatCountdown(midnight.difference(now)));
-  await prefs.setString(lastReminderDateKey, todayKey);
-}
-
-Future<void> _maybePeriodicRemind(
-  SharedPreferences prefs,
-  List<dynamic> logs,
-  dynamic home,
-  DateTime now,
-) async {
-  final hour = prefs.getInt(reminderHourKey) ?? 19;
-  final minute = prefs.getInt(reminderMinuteKey) ?? 0;
-  final todayKey = calc.dateKey(now);
-  final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
-  final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
-
-  if (offDay || hasLog) {
+  if (plan.cancelToday) {
     await NotificationService.instance.cancelReminder();
-    return;
   }
 
-  final nowMinutes = calc.LogbookReminder.minutesOf(now);
-  final reminderMinutes = hour * 60 + minute;
-
-  // Jika sudah melewati jam pengingat dan logbook belum diisi, perbarui notifikasi pengingat
-  if (nowMinutes >= reminderMinutes) {
-    final midnight = DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+  if (plan.notify) {
+    final midnight =
+        DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
     await NotificationService.instance
         .showLogbookReminder(formatCountdown(midnight.difference(now)));
     await prefs.setString(lastReminderDateKey, todayKey);
+  }
+
+  if (plan.reschedule) {
+    await NotificationService.instance
+        .scheduleExactLogbookReminder(hour: hour, minute: minute);
   }
 }
 

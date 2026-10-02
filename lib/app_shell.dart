@@ -154,6 +154,12 @@ class _MainTabsState extends ConsumerState<_MainTabs> with WidgetsBindingObserve
       // Worker latar menulis catatan pengingat dari isolate lain, jadi cache
       // lokal harus disegarkan supaya pengingat tidak terkirim dua kali.
       await prefs.reload();
+      // Data akun berhasil dimuat, artinya sesi sehat. Pesan "sesi berakhir"
+      // yang ditinggalkan worker saat aplikasi belum sempat login jadi tidak
+      // relevan lagi, dan menampilkannya hanya membingungkan pengguna.
+      if ((prefs.getString(backgroundWorkerErrorKey) ?? '').isNotEmpty) {
+        await prefs.setString(backgroundWorkerErrorKey, '');
+      }
       final hour = prefs.getInt(reminderHourKey) ?? 19;
       final minute = prefs.getInt(reminderMinuteKey) ?? 0;
       final now = DateTime.now();

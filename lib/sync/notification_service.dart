@@ -55,9 +55,11 @@ class NotificationService {
   Future<bool> requestPermission() async {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    final notifGranted = await android?.requestNotificationsPermission();
-    final exactAlarmGranted = await android?.requestExactAlarmsPermission();
-    return (notifGranted ?? false) && (exactAlarmGranted ?? true);
+    // Izin alarm presisi dipisah dari izin notifikasi: kalau pengguna menolak
+    // alarm presisi, notifikasi biasa tetap boleh jalan dan jangan sampai
+    // dilaporkan sebagai "notifikasi mati".
+    await android?.requestExactAlarmsPermission();
+    return await android?.requestNotificationsPermission() ?? false;
   }
 
   /// Status izin notifikasi saat ini, tanpa meminta ulang.
@@ -67,13 +69,21 @@ class NotificationService {
     return await android?.areNotificationsEnabled() ?? false;
   }
 
-  /// Menjadwalkan pengingat jam tertentu secara presisi (Exact Alarm) menggunakan
-  /// AlarmManager Android (zonedSchedule), kebal terhadap Doze Mode.
+  /// Menjadwalkan pengingat jam tertentu secara presisi (Exact Alarm) memakai
+  /// AlarmManager Android (zonedSchedule), sehingga tidak mudah ditunda Doze.
+  ///
+  /// Alarm ini sekali jalan, bukan berulang harian. Alasannya: pembatalan saat
+  /// logbook sudah diisi tidak ikut menghapus jadwal hari-hari berikutnya, dan
+  /// alarm tidak pernah menembak pada hari libur. Worker latar yang memasangnya
+  /// lagi untuk hari berikutnya.
   Future<void> scheduleExactLogbookReminder({
     required int hour,
     required int minute,
   }) async {
     try {
+      final pending = await _plugin.pendingNotificationRequests();
+      if (pending.any((request) => request.id == idReminder)) return;
+
       final now = tz.TZDateTime.now(tz.local);
       var scheduledDate = tz.TZDateTime(
         tz.local,
@@ -123,7 +133,6 @@ class NotificationService {
         scheduledDate: scheduledDate,
         notificationDetails: details,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        matchDateTimeComponents: DateTimeComponents.time,
       );
     } catch (_) {
       // Alarm presisi opsional jika perangkat membatasi

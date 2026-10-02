@@ -423,7 +423,9 @@ class CalendarDay {
     }
 
     if (kind == DayKind.absent) {
-      return PresenceStatus.tidakHadir;
+      // Hari yang masih berjalan belum bisa disebut tidak hadir: peserta masih
+      // punya waktu sampai 23:59 WIB untuk mengisi logbook.
+      return isPast ? PresenceStatus.tidakHadir : PresenceStatus.belumDiisi;
     }
 
     // 7. Hari kerja tanpa laporan
@@ -503,5 +505,67 @@ class LogbookReminder {
     if (offDay) return ReminderDecision.offDay;
     if (hasLogToday) return ReminderDecision.alreadyFilled;
     return ReminderDecision.send;
+  }
+}
+
+/// Rencana pengingat untuk satu kali pemeriksaan latar.
+///
+/// Dipisah dari layanan notifikasi supaya keputusannya bisa diuji tanpa Android.
+/// Alarm pengingat dipasang sekali jalan (bukan berulang setiap hari), jadi tiap
+/// pemeriksaan sekaligus memutuskan apakah alarm berikutnya perlu dipasang lagi.
+/// Tanpa itu, satu kali pembatalan setelah logbook diisi membuat pengingat hilang
+/// untuk seterusnya.
+class ReminderPlan {
+  const ReminderPlan({
+    required this.notify,
+    required this.cancelToday,
+    required this.reschedule,
+  });
+
+  /// Tampilkan notifikasi pengingat sekarang.
+  final bool notify;
+
+  /// Batalkan notifikasi pengingat yang masih menunggu hari ini.
+  final bool cancelToday;
+
+  /// Pastikan alarm pengingat berikutnya terpasang.
+  final bool reschedule;
+
+  static ReminderPlan decide({
+    required int nowMinutes,
+    required int reminderMinutes,
+    required bool hasLog,
+    required bool offDay,
+    required bool alreadyNotified,
+  }) {
+    final reminderTimePassed = nowMinutes >= reminderMinutes;
+
+    // Sudah diisi atau hari libur: tidak ada pengingat hari ini. Alarm untuk
+    // esok dipasang setelah jam pengingat terlewat, supaya tidak ada notifikasi
+    // susulan pada hari yang sama.
+    if (hasLog || offDay) {
+      return ReminderPlan(
+        notify: false,
+        cancelToday: true,
+        reschedule: reminderTimePassed,
+      );
+    }
+
+    // Belum waktunya: cukup pastikan alarm hari ini masih terpasang.
+    if (!reminderTimePassed) {
+      return const ReminderPlan(
+        notify: false,
+        cancelToday: false,
+        reschedule: true,
+      );
+    }
+
+    // Sudah lewat jam pengingat dan logbook belum diisi: kirim sekali saja,
+    // lalu pasang alarm untuk besok.
+    return ReminderPlan(
+      notify: !alreadyNotified,
+      cancelToday: false,
+      reschedule: true,
+    );
   }
 }
