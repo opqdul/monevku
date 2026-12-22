@@ -4,3 +4,8 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  errors:
+    # Flutter 3.47+ menandai package:flutter/material.dart sebagai deprecated
+    # demi transisi bertahap ke package:material_ui. Abaikan info ini agar
+    # tetap kompatibel lintas versi Flutter sambil menjaga lint lain tetap ketat.
+    deprecated_member_use: ignore
