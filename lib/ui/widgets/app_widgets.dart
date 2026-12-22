@@ -22,7 +22,7 @@ class AppSpacing {
   static const rowHeight = 48.0;
 }
 
-/// Tanda merek MonevKu (menggantikan ikon placeholder generik di Splash & Login).
+/// Tanda merek MonevKu (ikon grafik naik selaras dengan ikon peluncur & splash).
 class AppBrandMark extends StatelessWidget {
   const AppBrandMark({super.key, this.size = 40});
 
@@ -34,23 +34,60 @@ class AppBrandMark extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: scheme.primary,
         borderRadius: BorderRadius.circular(size * 0.28),
       ),
-      child: Text(
-        'M',
-        style: TextStyle(
-          color: scheme.onPrimary,
-          fontWeight: FontWeight.w800,
-          fontSize: size * 0.48,
-          height: 1,
-          letterSpacing: -0.5,
-        ),
+      child: CustomPaint(
+        painter: _BrandGlyphPainter(color: scheme.onPrimary),
       ),
     );
   }
+}
+
+class _BrandGlyphPainter extends CustomPainter {
+  const _BrandGlyphPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pad = size.width * 0.20;
+    final w = size.width - pad * 2;
+    final h = size.height - pad * 2;
+    Offset pt(double x, double y) => Offset(pad + x * w, pad + y * h);
+
+    final points = [
+      pt(0.06, 0.78),
+      pt(0.38, 0.44),
+      pt(0.56, 0.62),
+      pt(0.90, 0.24),
+    ];
+
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i < points.length; i++) {
+      path.lineTo(points[i].dx, points[i].dy);
+    }
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (size.width * 0.085).clamp(2.2, 5.0)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, stroke);
+
+    final dot = Paint()..color = color;
+    canvas.drawCircle(
+      points.last,
+      (size.width * 0.078).clamp(2.2, 4.6),
+      dot,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BrandGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// Avatar peserta yang selalu menampilkan inisial saat foto belum dimuat atau gagal.
@@ -128,15 +165,20 @@ class UserAvatar extends StatelessWidget {
 
     if (onTap == null) return imageWidget;
 
+    final hitSize = size < 48 ? 48.0 : size;
     final tappable = Material(
       color: Colors.transparent,
-      shape: const CircleBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Center(child: imageWidget),
+        child: SizedBox(
+          width: hitSize,
+          height: hitSize,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: imageWidget,
+          ),
         ),
       ),
     );
@@ -438,40 +480,54 @@ class GroupRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: AppSpacing.rowHeight),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 20, color: iconColor ?? scheme.onSurfaceVariant),
-              const SizedBox(width: AppSpacing.md),
-            ],
-            Expanded(flex: 5, child: labelColumn),
-            if (value != null) ...[
-              const SizedBox(width: AppSpacing.md),
-              Flexible(
-                flex: 4,
-                child: Text(
-                  value!,
-                  textAlign: TextAlign.end,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(
-                    color: valueColor ?? scheme.onSurface,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    fontWeight: FontWeight.w600,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxValueWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth * (icon != null ? 0.48 : 0.58)
+                : 220.0;
+            return Row(
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: iconColor ?? scheme.onSurfaceVariant,
                   ),
-                ),
-              ),
-            ],
-            ?trailing,
-            if (onTap != null) ...[
-              const SizedBox(width: AppSpacing.xs),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: scheme.onSurfaceVariant,
-              ),
-            ],
-          ],
+                  const SizedBox(width: AppSpacing.md),
+                ],
+                Expanded(child: labelColumn),
+                if (value != null) ...[
+                  const SizedBox(width: AppSpacing.md),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxValueWidth),
+                    child: Text(
+                      value!,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium?.copyWith(
+                        color: valueColor ?? scheme.onSurface,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                if (trailing != null) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  trailing!,
+                ],
+                if (onTap != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

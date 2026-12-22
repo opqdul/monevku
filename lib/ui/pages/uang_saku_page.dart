@@ -321,7 +321,7 @@ class _UangSakuBody extends StatelessWidget {
                                 if (pendingFrac > 0)
                                   Container(
                                     width: w * pendingFrac,
-                                    color: s.warning,
+                                    color: s.info,
                                   ),
                               ],
                             ),
@@ -349,7 +349,7 @@ class _UangSakuBody extends StatelessWidget {
                         formatRupiah(breakdown.pendingRealized),
                         style: text.titleMedium?.copyWith(
                           color: breakdown.pendingRealized > 0
-                              ? s.warning
+                              ? s.info
                               : scheme.onSurface,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),

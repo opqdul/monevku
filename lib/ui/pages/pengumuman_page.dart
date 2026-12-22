@@ -169,17 +169,14 @@ class _AnnouncementCard extends StatelessWidget {
       borderColor: unread ? scheme.primary.withValues(alpha: 0.45) : null,
       padding: const EdgeInsets.all(14),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: unread ? scheme.primary : scheme.outline,
-                shape: BoxShape.circle,
-              ),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: unread ? scheme.primary : scheme.outline,
+              shape: BoxShape.circle,
             ),
           ),
           const SizedBox(width: 12),

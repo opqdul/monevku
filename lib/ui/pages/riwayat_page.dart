@@ -334,24 +334,49 @@ class _RiwayatBody extends StatelessWidget {
             child: ExpansionTile(
               tilePadding:
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               title: Text(
                 'Keterangan 8 status kehadiran',
                 style: text.titleMedium,
               ),
-              children: [
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 10,
-                  children: [
-                    for (final status in calc.PresenceStatus.values)
-                      _LegendItem(status: status),
-                  ],
-                ),
+              children: const [
+                _LegendGrid(),
               ],
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _LegendGrid extends StatelessWidget {
+  const _LegendGrid();
+
+  static const _rows = <(calc.PresenceStatus, calc.PresenceStatus)>[
+    (calc.PresenceStatus.hadirDisetujui, calc.PresenceStatus.izinDisetujui),
+    (calc.PresenceStatus.menungguMentor, calc.PresenceStatus.perluTindakanAnda),
+    (calc.PresenceStatus.belumDiisi, calc.PresenceStatus.hariLibur),
+    (calc.PresenceStatus.tidakHadir, calc.PresenceStatus.kehadiranDitolak),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < _rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _LegendItem(status: _rows[i].$1)),
+              const SizedBox(width: 12),
+              Expanded(child: _LegendItem(status: _rows[i].$2)),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -368,11 +393,11 @@ class _LegendItem extends StatelessWidget {
     final text = Theme.of(context).textTheme;
 
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 22,
-          height: 22,
+          width: 24,
+          height: 24,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: visual.background,
@@ -381,10 +406,12 @@ class _LegendItem extends StatelessWidget {
           ),
           child: Icon(visual.icon, size: 13, color: visual.accent),
         ),
-        const SizedBox(width: 6),
-        Text(
-          status.label,
-          style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            status.label,
+            style: text.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+          ),
         ),
       ],
     );

@@ -750,27 +750,37 @@ class _StipendSplitCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'REALISASI UANG SAKU',
-                  style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-              if (data.regencyName != null && data.regencyName!.isNotEmpty) ...[
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Text(
-                    data.regencyName!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: text.labelMedium?.copyWith(color: scheme.primary),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final maxRegencyWidth = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth * 0.48
+                  : 160.0;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'REALISASI UANG SAKU',
+                      style: text.labelSmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  if (data.regencyName != null &&
+                      data.regencyName!.isNotEmpty) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxRegencyWidth),
+                      child: Text(
+                        data.regencyName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: text.labelMedium?.copyWith(color: scheme.primary),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 6),
           FittedBox(
@@ -807,7 +817,7 @@ class _StipendSplitCard extends StatelessWidget {
                           if (approvedFrac > 0)
                             Container(width: w * approvedFrac, color: s.success),
                           if (pendingFrac > 0)
-                            Container(width: w * pendingFrac, color: s.warning),
+                            Container(width: w * pendingFrac, color: s.info),
                         ],
                       ),
                     ],
@@ -831,7 +841,7 @@ class _StipendSplitCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: _SplitFigure(
-                  dotColor: s.warning,
+                  dotColor: s.info,
                   label: 'Menunggu (${data.pendingDays} hr)',
                   value: formatRupiah(data.pendingRealized),
                 ),

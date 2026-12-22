@@ -343,7 +343,12 @@ class _UmkSettingsCardState extends ConsumerState<UmkSettingsCard> {
         'Belum ada acuan untuk wilayah ini';
 
     return GroupCard(
-      padding: const EdgeInsets.all(AppSpacing.cardPadding),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.cardPadding,
+        AppSpacing.xs,
+        AppSpacing.cardPadding,
+        AppSpacing.cardPadding,
+      ),
       children: [
         GroupRow(
           label: 'UMK acuan',
@@ -577,7 +582,12 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     final granted = _permission;
 
     return SoftCard(
-      padding: const EdgeInsets.all(AppSpacing.cardPadding),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.cardPadding,
+        AppSpacing.xs,
+        AppSpacing.cardPadding,
+        AppSpacing.cardPadding,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -780,7 +790,7 @@ class _AppUpdateCard extends StatefulWidget {
 }
 
 class _AppUpdateCardState extends State<_AppUpdateCard> {
-  String _version = '0.2.0';
+  String _version = '0.2.1';
   bool _checking = false;
 
   @override

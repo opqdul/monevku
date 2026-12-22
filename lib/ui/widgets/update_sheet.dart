@@ -134,6 +134,7 @@ class _AppUpdateSheetBodyState extends State<_AppUpdateSheetBody> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Flexible(
                   child: StatusChip(
