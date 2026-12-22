@@ -7,21 +7,32 @@ import 'sync_worker.dart';
 class SyncScheduler {
   const SyncScheduler._();
 
-  /// Menyiapkan semua tugas latar.
-  ///
-  /// Mengembalikan pesan kesalahan kalau penjadwalan gagal, supaya pemanggil bisa
-  /// menampilkannya. Sebelumnya kesalahan di sini ditelan diam-diam sehingga
-  /// sinkronisasi latar tidak pernah berjalan tanpa ada yang tahu.
+  static bool _wmInitialized = false;
+
+  /// Menyiapkan semua tugas latar dan jadwal pengingat.
   static Future<String?> ensureScheduled({
     required int reminderHour,
     required int reminderMinute,
+    bool forceReplace = false,
+    bool fullScreenAlarm = false,
+    bool skipToday = false,
+    Set<int> offWeekdays = const {DateTime.saturday, DateTime.sunday},
+    Set<DateTime> holidays = const {},
   }) async {
     try {
       await NotificationService.instance.scheduleExactLogbookReminder(
         hour: reminderHour,
         minute: reminderMinute,
+        forceReplace: forceReplace,
+        fullScreenAlarm: fullScreenAlarm,
+        skipToday: skipToday,
+        offWeekdays: offWeekdays,
+        holidays: holidays,
       );
-      await Workmanager().initialize(callbackDispatcher);
+      if (!_wmInitialized) {
+        await Workmanager().initialize(callbackDispatcher);
+        _wmInitialized = true;
+      }
       await schedulePeriodicSync();
       await scheduleDailyReminder(reminderHour, reminderMinute);
       return null;

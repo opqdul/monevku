@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T03:45:00Z",
+  "title": "Design System: MonevKu",
+  "extensions": {
+    "colorMeta": {
+      "harbor-teal-light": {
+        "role": "primary",
+        "displayName": "Harbor Teal Light",
+        "canonical": "#0B6E7F",
+        "tonalRamp": ["#04242A", "#073E48", "#0A5765", "#0B6E7F", "#2A8FA1", "#59C3D6", "#A7E2ED", "#E6F6F9"]
+      },
+      "harbor-teal-dark": {
+        "role": "primary",
+        "displayName": "Harbor Teal Dark",
+        "canonical": "#59C3D6",
+        "tonalRamp": ["#05252C", "#0B434F", "#133942", "#1D6C7D", "#399EB2", "#59C3D6", "#9CE0EC", "#DFF7FB"]
+      },
+      "chalk-slate-bg": {
+        "role": "neutral",
+        "displayName": "Chalk Slate Ground",
+        "canonical": "#F2F5F8",
+        "tonalRamp": ["#102027", "#2A3E48", "#4B616E", "#758B98", "#A7B8C4", "#DCE4EC", "#E6EDF2", "#F2F5F8"]
+      },
+      "graphite-bg": {
+        "role": "neutral",
+        "displayName": "Matte Graphite Ground",
+        "canonical": "#0F1318",
+        "tonalRamp": ["#0A0D10", "#0F1318", "#171D24", "#1F2731", "#253240", "#4A5C6E", "#8FA1B5", "#EDF2F7"]
+      }
+    },
+    "typographyMeta": {
+      "display-small": { "displayName": "Display Small", "purpose": "Primary realized Rupiah total on Uang saku." },
+      "headline-small": { "displayName": "Headline Small", "purpose": "Screen titles and today's primary dossier verdict." },
+      "title-medium": { "displayName": "Title Medium", "purpose": "Card headers, period switcher, and profile name." },
+      "body-medium": { "displayName": "Body Medium", "purpose": "List rows, logbook content, and dialog copy." },
+      "body-small": { "displayName": "Body Small", "purpose": "Secondary metadata, notes, and disclaimers." },
+      "label-small": { "displayName": "Label Small", "purpose": "Uppercase section headers and compact badges." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "Material 3 standard state transitions (150-250ms)." }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "0-599dp (Bottom NavigationBar)" },
+      { "name": "expanded", "value": "600dp+ (NavigationRail + 720dp max content width)" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action CTA used only when today's logbook requires action or to confirm primary flows.",
+      "html": "<button class=\"ds-btn-primary\">Buka situs MagangHub</button>",
+      "css": ".ds-btn-primary { font-family: 'Plus Jakarta Sans', sans-serif; background: #0B6E7F; color: #FFFFFF; border: none; border-radius: 12px; height: 48px; padding: 0 18px; font-size: 14.5px; font-weight: 700; cursor: pointer; } .ds-btn-primary:hover { background: #095866; } .ds-btn-primary:focus-visible { outline: 2px solid #59C3D6; outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.99); }"
+    },
+    {
+      "name": "Dossier Card",
+      "kind": "card",
+      "refersTo": "card-dossier",
+      "description": "Flat 1dp hairline card for all MonevKu data groups without fuzzy shadows.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-k\">REALISASI UANG SAKU</div><div class=\"ds-card-v\">Rp286.168</div></div>",
+      "css": ".ds-card { font-family: 'Plus Jakarta Sans', sans-serif; background: #FFFFFF; color: #102027; border: 1px solid #DCE4EC; border-radius: 16px; padding: 16px; } .ds-card-k { font-size: 11px; font-weight: 700; letter-spacing: 0.55px; color: #4B616E; } .ds-card-v { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 4px; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "status-chip",
+      "description": "Quarantined semantic status badge pairing color, border, and icon.",
+      "html": "<span class=\"ds-chip\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\"><polyline points=\"20 6 9 17 4 12\"/></svg>Hadir disetujui</span>",
+      "css": ".ds-chip { font-family: 'Plus Jakarta Sans', sans-serif; display: inline-flex; align-items: center; gap: 5px; background: #E2F5EC; color: #0E6245; border: 1px solid #B8E3CF; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; }"
+    },
+    {
+      "name": "Period Pulse Strip",
+      "kind": "custom",
+      "refersTo": "card-dossier",
+      "description": "Signature 21-to-20 workday compliance strip showing one vertical tick per working day.",
+      "html": "<div class=\"ds-pulse\"><span class=\"ds-pt ds-ok\"></span><span class=\"ds-pt ds-now\"></span><span class=\"ds-pt ds-fut\"></span><span class=\"ds-pt ds-fut\"></span><span class=\"ds-pt ds-fut\"></span></div>",
+      "css": ".ds-pulse { display: flex; align-items: flex-end; gap: 4px; height: 28px; padding: 12px 16px; background: #171D24; border: 1px solid #253240; border-radius: 14px; } .ds-pt { width: 12px; border-radius: 3px; } .ds-ok { height: 24px; background: #4ADE9B; } .ds-now { height: 28px; background: #59C3D6; border: 1.5px solid #EDF2F7; } .ds-fut { height: 10px; background: #26323F; }"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "status-chip",
+      "description": "Standard 80dp Material 3 bottom navigation bar with active container pill and unread badge.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-ni ds-on\">Beranda</span><span class=\"ds-ni\">Riwayat</span><span class=\"ds-ni\">Uang saku</span><span class=\"ds-ni\">Info</span></nav>",
+      "css": ".ds-nav { font-family: 'Plus Jakarta Sans', sans-serif; display: flex; gap: 12px; align-items: center; height: 64px; padding: 0 16px; background: #FFFFFF; border-top: 1px solid #DCE4EC; } .ds-ni { font-size: 12px; font-weight: 600; color: #4B616E; padding: 6px 12px; border-radius: 999px; } .ds-on { background: #DCF0F4; color: #084955; font-weight: 700; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Harbor Metric Slate",
+    "overview": "MonevKu is a calm, accountable Indonesian civic utility ledger built for daily 5-second compliance checks on Android smartphones. It deliberately rejects rainbow pastel bento tiles, decorative multi-color gradients, and fuzzy drop shadows in favor of cool neutral surfaces separated by crisp 1dp structural hairlines, tabular financial figures, and one authoritative Harbor Teal-Blue brand accent.\n\nBoth Light (chalk-slate) and Dark (matte graphite) appearances are first-class citizens engineered for commuter daylight legibility and late-evening 23:59 WIB logbook checks. Color carries meaning strictly inside quarantined status pills, calendar stamps, and the signature Period Pulse Strip.",
+    "keyCharacteristics": [
+      "Zero decorative color: Neutral chalk-slate and matte graphite surfaces carry 90% of the screen; semantic hues appear only on real attendance, approval, or urgency states.",
+      "1dp structural discipline: Crisp borders replace drop shadows across all cards, sheets, and dialogs.",
+      "Icon + color redundancy: Every status pairs hue with a distinct Material icon or geometric bar height so meaning never depends on color alone.",
+      "Tabular precision: All Rupiah figures, dates, percentages, and WIB countdowns use FontFeature.tabularFigures()."
+    ],
+    "rules": [
+      {
+        "name": "The Color Quarantine Rule",
+        "body": "High-chroma semantic colors are confined to compact pills, calendar cells, and progress segments—never painted across full metric card backgrounds.",
+        "section": "colors"
+      },
+      {
+        "name": "The Dual-Cue Rule",
+        "body": "No status state may rely on hue alone; every pill, calendar cell, and legend entry pairs color with a recognizable icon and TalkBack semantic label.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do verify every new foreground/background color pair against test/contrast_test.dart (>= 4.5:1).",
+      "Do keep Beranda deduplicated: one today verdict card, one Period Pulse Strip, one Approved-vs-Pending stipend card, and one compact 2-row leave/announcements card.",
+      "Do use PeriodSwitcherCard and periodSnapshotProvider so users can inspect every period from 1 to 6 consistently across Riwayat and Uang saku.",
+      "Do translate all MagangHub API enum values via formatAttendanceStatusLabel and formatApprovalStatusLabel."
+    ],
+    "donts": [
+      "Don't tint entire KPI cards with pastel backgrounds or apply multi-color hero gradients.",
+      "Don't drop Scaffold on root screens (like LoginPage) or wipe previous screen state during pull-to-refresh.",
+      "Don't place raw Text(value) unconstrained inside Rows—always wrap values in Flexible to survive 1.3x font scaling.",
+      "Don't display \"Rp0\" when UMK is unset, or treat unfiltered regional holidays as active work-calendar holidays."
+    ]
+  }
+}

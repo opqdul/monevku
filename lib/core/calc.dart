@@ -1,37 +1,99 @@
-/// Logika murni: periode bulanan 21 sampai 20, hari kerja, dan estimasi uang saku.
+/// Logika murni: periode bulanan 21 sampai 20, hari kerja, status resmi
+/// MagangHub, pengingat, dan estimasi uang saku.
 library;
 
 import 'umk_data.dart';
 
+class PeriodInfo {
+  const PeriodInfo({
+    required this.index,
+    required this.start,
+    required this.end,
+  });
+
+  final int index;
+  final DateTime start;
+  final DateTime end;
+
+  bool contains(DateTime date) {
+    final day = DateTime(date.year, date.month, date.day);
+    return !day.isBefore(start) && !day.isAfter(end);
+  }
+}
+
 class PeriodCalculator {
   const PeriodCalculator._();
 
-  static int currentIndex(DateTime start, DateTime end, DateTime today) {
-    if (today.isBefore(start)) return 1;
+  static DateTime _dayOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  /// Daftar seluruh periode magang (umumnya Periode 1 sampai 6).
+  static List<PeriodInfo> allPeriods(DateTime start, DateTime end) {
+    final cleanStart = _dayOnly(start);
+    final cleanEnd = _dayOnly(end);
+    if (cleanEnd.isBefore(cleanStart)) {
+      return [PeriodInfo(index: 1, start: cleanStart, end: cleanStart)];
+    }
+    final periods = <PeriodInfo>[];
     var index = 1;
-    var cursor = start;
-    while (cursor.isBefore(today) && !cursor.isAfter(end)) {
-      final next = _addMonths(start, index);
-      if (!today.isBefore(next)) {
-        index += 1;
-        cursor = next;
-      } else {
-        break;
+    while (true) {
+      final periodStart = _addMonths(cleanStart, index - 1);
+      if (periodStart.isAfter(cleanEnd)) break;
+      final rawEnd = _addMonths(cleanStart, index).subtract(const Duration(days: 1));
+      final periodEnd = rawEnd.isAfter(cleanEnd) ? cleanEnd : rawEnd;
+      periods.add(PeriodInfo(index: index, start: periodStart, end: periodEnd));
+      index += 1;
+      if (index > 24) break; // pengaman rentang tidak wajar
+    }
+    return periods;
+  }
+
+  static int totalPeriods(DateTime start, DateTime end) =>
+      allPeriods(start, end).length;
+
+  /// Indeks periode aktif (1-indexed), selalu terikat dalam 1..totalPeriods
+  /// termasuk setelah magang selesai supaya rentang tanggal tidak pernah terbalik.
+  static int currentIndex(DateTime start, DateTime end, DateTime today) {
+    final periods = allPeriods(start, end);
+    final day = _dayOnly(today);
+    if (day.isBefore(periods.first.start)) return 1;
+    for (final period in periods) {
+      if (!day.isBefore(period.start) && !day.isAfter(period.end)) {
+        return period.index;
       }
     }
-    return index;
+    return periods.last.index;
   }
 
   static (DateTime, DateTime) periodAt(DateTime start, DateTime end, int index) {
-    final periodStart = _addMonths(start, index - 1);
-    final rawEnd = _addMonths(start, index).subtract(const Duration(days: 1));
-    final periodEnd = rawEnd.isAfter(end) ? end : rawEnd;
-    return (periodStart, periodEnd);
+    final periods = allPeriods(start, end);
+    final clamped = index.clamp(1, periods.length);
+    final chosen = periods[clamped - 1];
+    return (chosen.start, chosen.end);
   }
 
-  static (DateTime, DateTime) currentPeriod(DateTime start, DateTime end, DateTime today) {
+  static (DateTime, DateTime) currentPeriod(
+    DateTime start,
+    DateTime end,
+    DateTime today,
+  ) {
     final index = currentIndex(start, end, today);
     return periodAt(start, end, index);
+  }
+
+  /// Bulan kalender (tanggal 1 tiap bulan) yang tercakup dalam rentang periode.
+  /// Periode 21 Des – 20 Jan mengembalikan [2026-12-01, 2027-01-01].
+  static List<DateTime> periodMonths(DateTime start, DateTime end) {
+    final cleanStart = _dayOnly(start);
+    final cleanEnd = _dayOnly(end);
+    final months = <DateTime>[];
+    var cursor = DateTime(cleanStart.year, cleanStart.month);
+    final last = DateTime(cleanEnd.year, cleanEnd.month);
+    while (!cursor.isAfter(last)) {
+      months.add(cursor);
+      cursor = DateTime(cursor.year, cursor.month + 1);
+    }
+    return months;
   }
 
   static DateTime _addMonths(DateTime date, int months) {
@@ -53,16 +115,44 @@ class WorkdayCalendar {
     required Set<int> offWeekdays,
     required Set<DateTime> holidays,
   }) {
+    final normalizedHolidays = holidays
+        .map((d) => DateTime(d.year, d.month, d.day))
+        .toSet();
     final result = <DateTime>[];
     var day = DateTime(start.year, start.month, start.day);
     final last = DateTime(end.year, end.month, end.day);
     while (!day.isAfter(last)) {
-      if (!offWeekdays.contains(day.weekday) && !holidays.contains(day)) {
+      if (!offWeekdays.contains(day.weekday) &&
+          !normalizedHolidays.contains(day)) {
         result.add(day);
       }
       day = day.add(const Duration(days: 1));
     }
     return result;
+  }
+
+  /// Mencari hari kerja berikutnya mulai dari [from] (inklusif bila
+  /// [includeFrom] true) agar pengingat alarm tidak pernah berbunyi pada akhir
+  /// pekan atau hari libur nasional.
+  static DateTime nextWorkday({
+    required DateTime from,
+    required Set<int> offWeekdays,
+    required Set<DateTime> holidays,
+    bool includeFrom = true,
+  }) {
+    final normalizedHolidays = holidays
+        .map((d) => DateTime(d.year, d.month, d.day))
+        .toSet();
+    var cursor = DateTime(from.year, from.month, from.day);
+    if (!includeFrom) cursor = cursor.add(const Duration(days: 1));
+    for (var i = 0; i < 60; i++) {
+      if (!offWeekdays.contains(cursor.weekday) &&
+          !normalizedHolidays.contains(cursor)) {
+        return cursor;
+      }
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return cursor;
   }
 
   static Set<int> parseOffDays(List<String> names) {
@@ -88,12 +178,16 @@ class AttendanceDay {
   const AttendanceDay({
     required this.date,
     required this.kind,
-    this.approved = false,
+    this.approved = true,
+    this.rejected = false,
+    this.needAction = false,
   });
 
   final DateTime date;
   final DayKind kind;
   final bool approved;
+  final bool rejected;
+  final bool needAction;
 }
 
 const paidLeaveQuotaPerPeriod = 3;
@@ -104,22 +198,69 @@ class StipendBreakdown {
     required this.workdaysInPeriod,
     required this.workdaysElapsed,
     required this.presentDays,
+    this.pendingPresentDays = 0,
     required this.paidLeaveDays,
+    this.pendingPaidLeaveDays = 0,
     required this.unpaidLeaveDays,
     required this.absentDays,
+    this.rejectedDays = 0,
+    this.missingDays = 0,
     required this.realized,
+    this.pendingRealized = 0,
     required this.projection,
   });
 
   final int dailyRate;
   final int workdaysInPeriod;
   final int workdaysElapsed;
+
+  /// Hadir yang sudah disetujui mentor (dibayar).
   final int presentDays;
+
+  /// Hadir yang masih menunggu review atau revisi mentor.
+  final int pendingPresentDays;
+
+  /// Izin disetujui dalam kuota 3 hari (dibayar).
   final int paidLeaveDays;
+
+  /// Izin menunggu review yang masih masuk sisa kuota 3 hari.
+  final int pendingPaidLeaveDays;
+
+  /// Izin di luar kuota 3 hari (tidak dibayar).
   final int unpaidLeaveDays;
+
+  /// Tidak hadir tanpa keterangan (eksplisit `ABSENT`, tidak dibayar).
   final int absentDays;
+
+  /// Kehadiran ditolak mentor (tidak dibayar).
+  final int rejectedDays;
+
+  /// Hari kerja yang sudah terlewat tanpa catatan kehadiran (tidak dibayar).
+  final int missingDays;
+
+  /// Realisasi rupiah dari hari yang sudah **disetujui** (`FLOOR_TO_RUPIAH`).
   final int realized;
+
+  /// Tambahan rupiah potensial dari hari yang masih **menunggu review**.
+  final int pendingRealized;
+
+  /// Proyeksi maksimal akhir periode setelah dikurangi hari tidak dibayar
+  /// (alpa, ditolak, tanpa catatan di hari lalu, izin di luar kuota).
   final int projection;
+
+  int get approvedPayableDays => presentDays + paidLeaveDays;
+  int get pendingPayableDays => pendingPresentDays + pendingPaidLeaveDays;
+  int get totalPayableDays => approvedPayableDays + pendingPayableDays;
+  int get totalRealizedWithPending => realized + pendingRealized;
+  int get unpaidLostDays =>
+      absentDays + rejectedDays + missingDays + unpaidLeaveDays;
+
+  /// Persentase dibayar resmi MagangHub (selalu dibulatkan ke bawah / floor).
+  int get approvedPercent =>
+      workdaysInPeriod <= 0 ? 0 : (approvedPayableDays * 100) ~/ workdaysInPeriod;
+
+  int get elapsedPercent =>
+      workdaysInPeriod <= 0 ? 0 : (workdaysElapsed * 100) ~/ workdaysInPeriod;
 }
 
 class StipendCalculator {
@@ -155,56 +296,95 @@ class StipendCalculator {
       );
     }
 
+    final cleanToday = DateTime(today.year, today.month, today.day);
     final byDate = {
-      for (final day in attendance) _dateKey(day.date): day,
+      for (final day in attendance) dateKey(day.date): day,
     };
 
-    var present = 0;
-    var paidLeave = 0;
+    var approvedPresent = 0;
+    var pendingPresent = 0;
+    var approvedLeave = 0;
+    var pendingLeave = 0;
     var unpaidLeave = 0;
     var absent = 0;
-    var paidDaysElapsed = 0;
+    var rejected = 0;
+    var missingPast = 0;
     var elapsed = 0;
 
+    // Kuota 3 hari izin dibayar dihitung dulu dari izin yang sudah disetujui,
+    // lalu sisa kuota dipakai untuk menaksir izin yang masih menunggu review.
     for (final day in workdays) {
-      final isElapsed = !day.isAfter(today);
+      final isElapsed = !day.isAfter(cleanToday);
+      final isStrictlyPast = day.isBefore(cleanToday);
       if (isElapsed) elapsed += 1;
-      final record = byDate[_dateKey(day)];
-      switch (record?.kind) {
+
+      final record = byDate[dateKey(day)];
+      if (record == null) {
+        if (isStrictlyPast) missingPast += 1;
+        continue;
+      }
+
+      if (record.rejected) {
+        rejected += 1;
+        continue;
+      }
+
+      switch (record.kind) {
         case DayKind.present:
-          present += 1;
-          if (isElapsed) paidDaysElapsed += 1;
-        case DayKind.leave:
-          if (paidLeave < paidLeaveQuotaPerPeriod) {
-            paidLeave += 1;
-            if (isElapsed) paidDaysElapsed += 1;
+          if (record.approved && !record.needAction) {
+            approvedPresent += 1;
           } else {
-            unpaidLeave += 1;
+            pendingPresent += 1;
+          }
+        case DayKind.leave:
+          if (record.approved && !record.needAction) {
+            approvedLeave += 1;
+          } else {
+            pendingLeave += 1;
           }
         case DayKind.absent:
           absent += 1;
-        default:
-          break;
+        case DayKind.unknown:
+          if (isStrictlyPast) {
+            missingPast += 1;
+          }
       }
     }
 
-    // Hitungan hari tetap dihitung walau acuan UMK belum diketahui, supaya
-    // kehadiran dan progres periode tidak ikut menjadi nol.
+    final paidLeave = approvedLeave.clamp(0, paidLeaveQuotaPerPeriod);
+    final remainingLeaveQuota = paidLeaveQuotaPerPeriod - paidLeave;
+    final pendingPaidLeave = pendingLeave.clamp(0, remainingLeaveQuota);
+    unpaidLeave = (approvedLeave - paidLeave) + (pendingLeave - pendingPaidLeave);
+
+    final approvedPayable = approvedPresent + paidLeave;
+    final totalPayable = approvedPayable + pendingPresent + pendingPaidLeave;
+    final lostDays = absent + rejected + missingPast + unpaidLeave;
+    final maxAchievable = (total - lostDays).clamp(0, total);
+
+    final approvedRupiah = umk == null ? 0 : (umk * approvedPayable) ~/ total;
+    final totalWithPendingRupiah =
+        umk == null ? 0 : (umk * totalPayable) ~/ total;
+    final pendingRupiah =
+        (totalWithPendingRupiah - approvedRupiah).clamp(0, umk ?? 0);
+    final projectionRupiah = umk == null ? 0 : (umk * maxAchievable) ~/ total;
+
     return StipendBreakdown(
       dailyRate: umk == null ? 0 : umk ~/ total,
       workdaysInPeriod: total,
       workdaysElapsed: elapsed,
-      presentDays: present,
+      presentDays: approvedPresent,
+      pendingPresentDays: pendingPresent,
       paidLeaveDays: paidLeave,
+      pendingPaidLeaveDays: pendingPaidLeave,
       unpaidLeaveDays: unpaidLeave,
       absentDays: absent,
-      realized: umk == null ? 0 : umk * paidDaysElapsed ~/ total,
-      projection: umk ?? 0,
+      rejectedDays: rejected,
+      missingDays: missingPast,
+      realized: approvedRupiah,
+      pendingRealized: pendingRupiah,
+      projection: projectionRupiah,
     );
   }
-
-  static String _dateKey(DateTime date) =>
-      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }
 
 class UmkDefaults {
@@ -216,16 +396,19 @@ class UmkDefaults {
   /// Mencari acuan bawaan: UMK kota/kabupaten lebih dulu, lalu UMP provinsi
   /// (dari kode provinsi maupun dua digit awal kode wilayah), terakhir menebak
   /// dari nama wilayah kalau kode wilayahnya tidak dikirim API.
-  static UmkArea? lookup({String? code, String? provinceCode, String? regencyName}) {
+  static UmkArea? lookup({
+    String? code,
+    String? provinceCode,
+    String? regencyName,
+  }) {
     final clean = code?.trim() ?? '';
     if (clean.isNotEmpty) {
       final regency = regencyMinimumWages[clean];
       if (regency != null) return regency;
     }
 
-    final province = clean.length >= 2
-        ? provinceMinimumWages[clean.substring(0, 2)]
-        : null;
+    final province =
+        clean.length >= 2 ? provinceMinimumWages[clean.substring(0, 2)] : null;
     if (province != null) return province;
 
     final provinceFromCode = provinceCode?.trim() ?? '';
@@ -255,8 +438,11 @@ class UmkDefaults {
   }) =>
       manual != null && manual > 0
           ? manual
-          : lookup(code: code, provinceCode: provinceCode, regencyName: regencyName)
-              ?.amount;
+          : lookup(
+              code: code,
+              provinceCode: provinceCode,
+              regencyName: regencyName,
+            )?.amount;
 
   /// Keterangan asal acuan, dipakai di halaman Akun.
   static String? sourceLabel({
@@ -266,7 +452,11 @@ class UmkDefaults {
     String? regencyName,
   }) {
     if (manual != null && manual > 0) return 'Diisi manual';
-    final area = lookup(code: code, provinceCode: provinceCode, regencyName: regencyName);
+    final area = lookup(
+      code: code,
+      provinceCode: provinceCode,
+      regencyName: regencyName,
+    );
     return area == null ? null : '${area.name} $umkDataYear';
   }
 
@@ -275,9 +465,7 @@ class UmkDefaults {
   static bool isStale(DateTime now) => now.year > umkDataYear;
 }
 
-/// Pemberitahuan sesi berakhir dikirim paling banyak sekali sehari. Tanpa
-/// batas ini pengingat akan muncul setiap kali tugas latar berjalan, tetapi
-/// tanpa pemberitahuan sama sekali pengguna tidak tahu pemantauan berhenti.
+/// Pemberitahuan sesi berakhir dikirim paling banyak sekali sehari.
 bool shouldNotifySessionExpired({
   required String? lastNoticeDate,
   required String todayKey,
@@ -314,6 +502,52 @@ DayKind statusToKind(String? status) {
   }
 }
 
+bool isNeedActionState(String? state) {
+  switch (state?.trim().toUpperCase()) {
+    case 'REVISION':
+    case 'REVISI':
+    case 'NEED_ACTION':
+    case 'ACTION_REQUIRED':
+    case 'PERLU_TINDAKAN':
+    case 'RETURNED':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool isRejectedState(String? state) {
+  switch (state?.trim().toUpperCase()) {
+    case 'REJECTED':
+    case 'DITOLAK':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool isApprovedState(String? state) {
+  switch (state?.trim().toUpperCase()) {
+    case 'APPROVED':
+    case 'DISETUJUI':
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool isPendingState(String? state) {
+  switch (state?.trim().toUpperCase()) {
+    case 'PENDING':
+    case 'WAITING_MENTOR':
+    case 'SUBMITTED':
+    case 'MENUNGGU':
+      return true;
+    default:
+      return false;
+  }
+}
+
 /// Kunci tanggal dalam bentuk 2026-09-24, dipakai untuk membandingkan hari.
 String dateKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-'
@@ -322,12 +556,12 @@ String dateKey(DateTime date) =>
 /// 8 Status Kehadiran Resmi MagangHub:
 /// 1. Hadir disetujui (✔)
 /// 2. Izin disetujui (—)
-/// 3. Tidak Hadir (●)
+/// 3. Tidak Hadir (●) — hanya untuk status eksplisit `ABSENT`
 /// 4. Kehadiran Ditolak (✖)
 /// 5. Perlu Tindakan Anda (▲)
 /// 6. Menunggu Tindakan Mentor (◆)
-/// 7. Belum Diisi (○)
-/// 8. Hari Libur (■)
+/// 7. Belum Diisi (○) — hari kerja tanpa catatan (lalu, hari ini, maupun mendatang)
+/// 8. Hari Libur (■) — libur nasional/daerah sesuai wilayah atau jadwal libur posisi
 enum PresenceStatus {
   hadirDisetujui,
   izinDisetujui,
@@ -361,15 +595,15 @@ enum PresenceStatus {
       };
 }
 
-/// Nada warna sel kalender riwayat.
-///
-/// Dipisah dari tampilan supaya keputusannya bisa diuji: kehadiran yang belum
-/// direview mentor tidak boleh tampil sebagai hijau.
-enum CalendarTone { approved, pending, leave, missed, off, upcoming, needAction, rejected }
-
 class CalendarDay {
   const CalendarDay._();
 
+  /// Menentukan satu dari 8 status resmi MagangHub sesuai perilaku situs resmi.
+  ///
+  /// Aturan penting dari MagangHub resmi:
+  /// - `Tidak Hadir` (●) hanya untuk catatan eksplisit `status == ABSENT`.
+  /// - Hari kerja tanpa catatan (baik masa lalu, hari ini, maupun masa depan)
+  ///   tampil sebagai `Belum Diisi` (○) di kalender.
   static PresenceStatus resolvePresence({
     required DayKind? kind,
     String? approvalStatus,
@@ -379,113 +613,51 @@ class CalendarDay {
     required bool isWeekend,
     required bool isPast,
   }) {
-    final normApproval = approvalStatus?.trim().toUpperCase();
-    final normLogState = logState?.trim().toUpperCase();
-
     // 1. Perlu Tindakan Anda (revisi / tindakan peserta)
-    if (_isNeedAction(normApproval) || _isNeedAction(normLogState)) {
+    if (isNeedActionState(approvalStatus) || isNeedActionState(logState)) {
       return PresenceStatus.perluTindakanAnda;
     }
 
     // 2. Kehadiran Ditolak
-    if (_isRejected(normApproval) || _isRejected(normLogState)) {
+    if (isRejectedState(approvalStatus) || isRejectedState(logState)) {
       return PresenceStatus.kehadiranDitolak;
     }
 
-    // 3. Menunggu Tindakan Mentor
-    if (_isPending(normApproval) || _isPending(normLogState)) {
+    // 3. Tidak Hadir eksplisit (langsung tercatat, tidak menunggu persetujuan mentor)
+    if (kind == DayKind.absent) {
+      return PresenceStatus.tidakHadir;
+    }
+
+    // 4. Menunggu Tindakan Mentor
+    if (isPendingState(approvalStatus) || isPendingState(logState)) {
       return PresenceStatus.menungguMentor;
     }
 
-    // 4. Hari libur atau akhir pekan tanpa ada kehadiran/laporan
+    // 5. Hari libur atau jadwal libur posisi tanpa catatan kehadiran/laporan
     if (kind == null && !hasLog && (isHoliday || isWeekend)) {
       return PresenceStatus.hariLibur;
     }
 
-    // 5. Sudah disetujui
-    final isApproved = normApproval == 'APPROVED' ||
-        normApproval == 'DISETUJUI' ||
-        normLogState == 'APPROVED';
-
-    if (isApproved) {
+    // 6. Sudah disetujui
+    if (isApprovedState(approvalStatus) || isApprovedState(logState)) {
       if (kind == DayKind.leave) return PresenceStatus.izinDisetujui;
-      if (kind == DayKind.absent) return PresenceStatus.tidakHadir;
       return PresenceStatus.hadirDisetujui;
     }
 
-    // 6. Kalau ada laporan atau kehadiran tercatat tapi approval belum jelas
-    if (hasLog || kind == DayKind.present || kind == DayKind.unknown) {
+    // 7. Ada laporan atau kehadiran namun persetujuan belum jelas
+    if (hasLog ||
+        kind == DayKind.present ||
+        kind == DayKind.leave ||
+        kind == DayKind.unknown) {
       return PresenceStatus.menungguMentor;
     }
 
-    if (kind == DayKind.leave) {
-      return PresenceStatus.menungguMentor;
-    }
-
-    if (kind == DayKind.absent) {
-      // Hari yang masih berjalan belum bisa disebut tidak hadir: peserta masih
-      // punya waktu sampai 23:59 WIB untuk mengisi logbook.
-      return isPast ? PresenceStatus.tidakHadir : PresenceStatus.belumDiisi;
-    }
-
-    // 7. Hari kerja tanpa laporan
-    return isPast ? PresenceStatus.tidakHadir : PresenceStatus.belumDiisi;
-  }
-
-  static bool _isNeedAction(String? state) =>
-      state == 'REVISION' ||
-      state == 'REVISI' ||
-      state == 'NEED_ACTION' ||
-      state == 'ACTION_REQUIRED' ||
-      state == 'PERLU_TINDAKAN';
-
-  static bool _isRejected(String? state) =>
-      state == 'REJECTED' || state == 'DITOLAK';
-
-  static bool _isPending(String? state) =>
-      state == 'PENDING' ||
-      state == 'WAITING_MENTOR' ||
-      state == 'SUBMITTED' ||
-      state == 'MENUNGGU';
-
-  static CalendarTone tone({
-    required DayKind? kind,
-    required bool approvalApproved,
-    required bool approvalRejected,
-    required bool hasLog,
-    required bool isHoliday,
-    required bool isWeekend,
-    required bool isPast,
-  }) {
-    // Tanpa kehadiran dan tanpa laporan: libur, hari yang terlewat, atau hari
-    // yang belum berjalan.
-    if (kind == null && !hasLog) {
-      if (isHoliday || isWeekend) return CalendarTone.off;
-      return isPast ? CalendarTone.missed : CalendarTone.upcoming;
-    }
-
-    switch (kind) {
-      case DayKind.present:
-        if (approvalApproved) return CalendarTone.approved;
-        if (approvalRejected) return CalendarTone.missed;
-        return CalendarTone.pending;
-      case DayKind.leave:
-        return CalendarTone.leave;
-      case DayKind.absent:
-        return CalendarTone.missed;
-      case DayKind.unknown:
-      case null:
-        return CalendarTone.pending;
-    }
+    // 8. Hari kerja tanpa catatan (baik hari lalu, hari ini, maupun mendatang)
+    return PresenceStatus.belumDiisi;
   }
 }
 
-/// Alasan pengingat logbook dikirim atau tidak. Dipisah dari worker supaya
-/// keputusannya bisa diuji tanpa menunggu waktu tertentu.
-///
-/// Waktu dibandingkan dalam menit sejak tengah malam, karena tugas latar sering
-/// tertunda beberapa menit sehingga pengecekan tepat pada satu jam akan sering
-/// terlewat.
+/// Alasan pengingat logbook dikirim atau tidak.
 enum ReminderDecision { send, tooEarly, alreadyReminded, offDay, alreadyFilled }
 
 class LogbookReminder {
@@ -509,12 +681,6 @@ class LogbookReminder {
 }
 
 /// Rencana pengingat untuk satu kali pemeriksaan latar.
-///
-/// Dipisah dari layanan notifikasi supaya keputusannya bisa diuji tanpa Android.
-/// Alarm pengingat dipasang sekali jalan (bukan berulang setiap hari), jadi tiap
-/// pemeriksaan sekaligus memutuskan apakah alarm berikutnya perlu dipasang lagi.
-/// Tanpa itu, satu kali pembatalan setelah logbook diisi membuat pengingat hilang
-/// untuk seterusnya.
 class ReminderPlan {
   const ReminderPlan({
     required this.notify,
@@ -522,13 +688,8 @@ class ReminderPlan {
     required this.reschedule,
   });
 
-  /// Tampilkan notifikasi pengingat sekarang.
   final bool notify;
-
-  /// Batalkan notifikasi pengingat yang masih menunggu hari ini.
   final bool cancelToday;
-
-  /// Pastikan alarm pengingat berikutnya terpasang.
   final bool reschedule;
 
   static ReminderPlan decide({
@@ -540,9 +701,6 @@ class ReminderPlan {
   }) {
     final reminderTimePassed = nowMinutes >= reminderMinutes;
 
-    // Sudah diisi atau hari libur: tidak ada pengingat hari ini. Alarm untuk
-    // esok dipasang setelah jam pengingat terlewat, supaya tidak ada notifikasi
-    // susulan pada hari yang sama.
     if (hasLog || offDay) {
       return ReminderPlan(
         notify: false,
@@ -551,7 +709,6 @@ class ReminderPlan {
       );
     }
 
-    // Belum waktunya: cukup pastikan alarm hari ini masih terpasang.
     if (!reminderTimePassed) {
       return const ReminderPlan(
         notify: false,
@@ -560,8 +717,6 @@ class ReminderPlan {
       );
     }
 
-    // Sudah lewat jam pengingat dan logbook belum diisi: kirim sekali saja,
-    // lalu pasang alarm untuk besok.
     return ReminderPlan(
       notify: !alreadyNotified,
       cancelToday: false,

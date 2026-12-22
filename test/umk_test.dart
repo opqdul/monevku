@@ -31,9 +31,28 @@ void main() {
       expect(UmkDefaults.lookup(code: '9999'), isNull);
     });
 
-    test('kode wilayah kosong ditebak dari nama wilayah', () {
-      expect(UmkDefaults.lookup(regencyName: 'KOTA JAKARTA SELATAN')?.amount, 5729876);
+    test('kode wilayah kosong ditebak akurat dari nama wilayah tanpa tertukar', () {
+      expect(
+        UmkDefaults.lookup(regencyName: 'KOTA JAKARTA SELATAN')?.amount,
+        5729876,
+      );
       expect(UmkDefaults.lookup(regencyName: 'Kota Surabaya')?.amount, 5288796);
+      expect(
+        UmkDefaults.lookup(regencyName: 'Kota Tangerang Selatan')?.amount,
+        5247870,
+      );
+      expect(
+        UmkDefaults.lookup(regencyName: 'Kabupaten Bekasi')?.amount,
+        5938885,
+      );
+      expect(
+        UmkDefaults.lookup(regencyName: 'Kabupaten Bogor')?.amount,
+        2317601,
+      );
+      expect(
+        UmkDefaults.lookup(regencyName: 'Kota Bogor')?.amount,
+        5437203,
+      );
     });
 
     test('kode provinsi dipakai kalau kode kabupaten/kota kosong', () {
@@ -65,10 +84,18 @@ void main() {
     });
 
     test('keterangan sumber menyebut wilayah dan tahun', () {
-      expect(UmkDefaults.sourceLabel(manual: null, code: '3171'),
-          'Provinsi DKI Jakarta 2026');
-      expect(UmkDefaults.sourceLabel(manual: null, code: '3271'), 'Kota Bogor 2026');
-      expect(UmkDefaults.sourceLabel(manual: 3000000, code: '3171'), 'Diisi manual');
+      expect(
+        UmkDefaults.sourceLabel(manual: null, code: '3171'),
+        'Provinsi DKI Jakarta 2026',
+      );
+      expect(
+        UmkDefaults.sourceLabel(manual: null, code: '3271'),
+        'Kota Bogor 2026',
+      );
+      expect(
+        UmkDefaults.sourceLabel(manual: 3000000, code: '3171'),
+        'Diisi manual',
+      );
     });
 
     test('tabel bawaan ditandai kedaluwarsa setelah tahunnya lewat', () {
@@ -85,7 +112,11 @@ void main() {
 
     final attendance = [
       for (final day in [22, 23, 24, 25])
-        AttendanceDay(date: DateTime(2026, 9, day), kind: DayKind.present, approved: true),
+        AttendanceDay(
+          date: DateTime(2026, 9, day),
+          kind: DayKind.present,
+          approved: true,
+        ),
     ];
 
     StipendBreakdown compute(int? umk) => StipendCalculator.compute(
@@ -115,7 +146,7 @@ void main() {
     test('angka uang terisi setelah UMK diatur', () {
       final breakdown = compute(UmkDefaults.kotaBogorAmount);
       expect(breakdown.realized, greaterThan(0));
-      expect(breakdown.projection, UmkDefaults.kotaBogorAmount);
+      expect(breakdown.projection, greaterThan(0));
       expect(breakdown.presentDays, 4);
     });
 

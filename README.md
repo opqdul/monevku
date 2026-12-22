@@ -1,7 +1,7 @@
 # MonevKu
 
 Aplikasi Android untuk memantau akun magang MagangHub Kemnaker: status logbook harian,
-kehadiran, jatah izin, pengumuman, dan estimasi uang saku per periode.
+kehadiran lintas periode (Periode 1–6), jatah izin, pengumuman, dan estimasi uang saku.
 
 MonevKu **hanya membaca**. Semua pengisian logbook, pengajuan izin, dan pengajuan uang
 saku tetap dilakukan di situs resmi. Aplikasi ini bukan produk resmi Kemnaker maupun
@@ -9,63 +9,57 @@ MagangHub.
 
 ## Fitur
 
-- **Beranda**: status logbook hari ini beserta hitung mundur batas 23:59 WIB, ringkasan
-  kehadiran, izin terpakai, realisasi uang saku, dan pengumuman terbaru.
-- **Riwayat**: kalender kehadiran berwarna per status, ringkasan bulan, dan rincian
-  laporan harian tiap tanggal.
-- **Uang saku**: realisasi dan proyeksi per periode (21 sampai 20), rincian hari kerja,
-  acuan UMK, serta jendela waktu pengajuan.
-- **Pengumuman**: daftar pengumuman MagangHub beserta penanda belum dibaca.
-- **Widget layar utama**: status logbook, sisa izin, dan estimasi uang saku, dengan
-  warna yang mengikuti tema sistem (Material You di Android 12 ke atas).
-- **Notifikasi**: pengingat logbook sebelum batas waktu, kabar perubahan status review,
-  dan pengumuman baru.
-- **Sinkronisasi latar**: data diperbarui setiap 30 menit lewat WorkManager, termasuk
-  saat aplikasi tidak dibuka.
-- **Masuk tanpa browser**: login langsung lewat API SIAPkerja, dengan jalur browser
-  sebagai cadangan. Kredensial disimpan terenkripsi di penyimpanan aman Android dan
-  tidak dikirim ke mana pun selain halaman login resmi.
+- **Beranda**: status logbook hari ini beserta hitung mundur batas 23:59 WIB, **Denyut
+  Periode** (strip kepatuhan setiap hari kerja periode berjalan), realisasi uang saku
+  yang memisahkan **Disetujui** vs **Menunggu review**, jatah izin, dan ringkasan
+  pengumuman.
+- **Riwayat (Periode 1–6)**: pemilih periode lintas bulan (21 sampai 20), kalender
+  kehadiran sesuai 8 status resmi MagangHub, penyaringan hari libur nasional/daerah
+  sesuai provinsi & kabupaten/kota penempatan, jadwal libur posisi (`off_days`), serta
+  rincian laporan harian dan alasan izin tiap tanggal.
+- **Uang saku (Periode 1–6)**: realisasi disetujui vs menunggu review, proyeksi maksimal
+  setelah potongan hari tidak dibayar, pembulatan resmi ke bawah (`FLOOR_TO_RUPIAH`),
+  status klaim yang sudah diajukan (`/payment/claims`), acuan UMK, dan jendela pengajuan.
+- **Pengumuman**: daftar pengumuman MagangHub dengan penanda belum dibaca dan tombol
+  tandai semua dibaca.
+- **Widget layar utama**: status logbook, sisa izin, dan estimasi uang saku dengan
+  dukungan Material You di Android 12+ (termasuk dukungan aman untuk Android 12–13 dan 14+).
+- **Notifikasi & Alarm Layar Penuh**: pengingat tepat waktu sebelum 23:59 WIB, opsi
+  **Alarm layar penuh** (seperti aplikasi jam beker yang menyalakan layar kunci dengan
+  tombol tunda 15 menit dan otomatis melewati akhir pekan, hari libur, serta hari yang
+  sudah diisi), kabar perubahan status review, dan pengumuman baru.
+- **Pembaruan dalam aplikasi**: memeriksa rilis terbaru GitHub Actions secara otomatis
+  (maksimal 1x per 24 jam atau manual di halaman Akun), memilih APK sesuai arsitektur
+  ponsel (`arm64-v8a` / `universal`), lalu mengunduh dan memasangnya langsung.
+- **Sinkronisasi latar**: data diperbarui setiap 30 menit lewat WorkManager.
+- **Masuk tanpa browser**: login langsung lewat API SIAPkerja dengan jalur browser resmi
+  sebagai cadangan. Kredensial disimpan terenkripsi di Android Keystore.
 
 ## Acuan uang saku
 
-Estimasi uang saku dihitung dari upah minimum dibagi jumlah hari kerja periode, dikali
-hari yang dibayar. Endpoint `regency-minimum-wages` di API MagangHub khusus admin,
-sehingga peserta tidak bisa mengambilnya sendiri. Karena itu aplikasi membawa tabel
-bawaan UMK/UMP tahun 2026:
+Estimasi uang saku memakai rumus resmi MagangHub (pembulatan ke bawah ke Rupiah):
+`UMK × hari dibayar ÷ hari kerja periode`. Endpoint `regency-minimum-wages` di API
+MagangHub khusus admin, sehingga aplikasi membawa tabel bawaan UMK/UMP tahun 2026:
 
-- **UMK kota/kabupaten** untuk sepuluh daerah industri: Kota Bogor, Kota Bekasi,
-  Kabupaten Bekasi, Kabupaten Karawang, Kota Depok, Kota Cilegon, Kota Tangerang,
-  Kota Batam, Kota Surabaya, dan Kota Tangerang Selatan.
-- **UMP seluruh provinsi** sebagai cadangan saat daerahnya tidak punya acuan khusus,
-  sehingga hitungan tidak pernah kosong untuk wilayah mana pun di Indonesia.
-- Kalau kode wilayah tidak dikirim API, acuan ditebak dari nama wilayah.
-
-Nilai ini perkiraan bawaan, bukan pengganti dokumen resmi. Kalau nominalnya berbeda,
-isi manual lewat **Akun → Perhitungan uang saku**: ada pratinjau langsung dan tombol
-kembali ke bawaan wilayah. Isian manual hanya tersimpan di perangkat.
-
-Upah minimum ditetapkan ulang setiap awal tahun. Kalau tahun berjalan sudah melewati
-tahun data tabel, halaman Akun menampilkan peringatan supaya nominalnya dipastikan lalu
-diisi manual, dan tabelnya diperbarui lewat rilis berikutnya.
+- **UMK kota/kabupaten** untuk sepuluh daerah industri utama.
+- **UMP seluruh provinsi** sebagai cadangan agar hitungan tersedia di seluruh Indonesia.
+- Isian manual tersedia di **Uang saku** maupun **Akun → Perhitungan uang saku** dan
+  hanya tersimpan di perangkat.
 
 ## Memasang
 
-1. Unduh APK dari halaman rilis: pilih `arm64-v8a` untuk hampir semua ponsel keluaran
-   2017 ke atas, atau `universal` kalau ragu.
-2. Buka berkasnya dan izinkan pemasangan dari sumber ini bila diminta.
-3. Play Protect akan menampilkan "Aplikasi ini belum dikenal". Itu normal untuk
-   aplikasi di luar Play Store: pilih **More details** lalu **Install anyway**. APK-nya
-   bertanda tangan rilis dan tidak meminta izin sensitif: tanpa lokasi, kontak, SMS,
-   maupun telepon.
-4. Ingin pembaruan otomatis? Pasang lewat [Obtainium](https://github.com/ImranR98/Obtainium)
-   dan arahkan ke repositori ini, lalu pilih rilis yang sesuai arsitektur ponselnya.
-5. Sebagian ponsel (Tecno, Oppo, Xiaomi, Vivo) membatasi proses latar secara agresif.
-   Izinkan autostart dan baterai tanpa batasan untuk MonevKu supaya widget dan
-   pengingat tetap tepat waktu.
+1. Unduh APK dari halaman GitHub Releases: pilih `arm64-v8a` untuk hampir semua ponsel
+   Android keluaran 2017 ke atas, atau `universal` kalau ragu.
+2. Setelah terpasang, pembaruan berikutnya bisa langsung diunduh dan dipasang dari dalam
+   aplikasi (atau lewat [Obtainium](https://github.com/ImranR98/Obtainium)).
+3. Pada ponsel yang membatasi proses latar secara agresif (Tecno, Oppo, Xiaomi, Vivo),
+   izinkan autostart dan baterai tanpa batasan supaya widget dan pengingat tetap tepat
+   waktu.
 
-## Sifat hanya membaca
+## Sifat hanya membaca & privasi
 
-Seluruh permintaan ke server hanya memakai GET, kecuali tiga endpoint autentikasi:
+Seluruh permintaan ke server MagangHub hanya memakai `GET`, kecuali tiga endpoint
+autentikasi:
 
 | Metode | Endpoint | Keterangan |
 | --- | --- | --- |
@@ -73,89 +67,30 @@ Seluruh permintaan ke server hanya memakai GET, kecuali tiga endpoint autentikas
 | POST | `auth/refresh` | memperbarui token akses |
 | POST | `auth/logout` | mengakhiri sesi saat keluar |
 
-Batasan ini dijaga otomatis oleh `test/readonly_guard_test.dart`, yang gagal bila ada
-permintaan tulis baru atau alamat di luar domain resmi Kemnaker.
+Pembaruan dalam aplikasi memakai klien HTTP terpisah (`GET` saja ke `api.github.com` /
+`github.com`) tanpa cookie atau token Kemnaker. Seluruh batasan ini dijaga otomatis oleh
+`test/readonly_guard_test.dart`. Backup otomatis Android dinonaktifkan
+(`android:allowBackup="false"`) agar cookie sesi dan cache akun tetap lokal di perangkat.
 
-## Menjalankan
+## Menjalankan & menguji
 
 ```bash
 flutter pub get
-flutter run
-```
-
-Pengujian dan analisis statis:
-
-```bash
 flutter analyze
 flutter test
-```
-
-## Membangun APK rilis
-
-Build lokal memakai kunci rilis bila `android/key.properties` tersedia:
-
-```properties
-storeFile=/jalur/ke/monevku-release.jks
-storePassword=...
-keyAlias=...
-keyPassword=...
-```
-
-Berkas itu tidak pernah ikut ke repositori. Tanpa berkas tersebut, build release tetap
-berjalan memakai kunci debug supaya hasilnya masih bisa dipasang untuk uji coba.
-
-```bash
 flutter build apk --release
-```
-
-Hasilnya ada di `build/app/outputs/flutter-apk/app-release.apk`.
-
-## Rilis otomatis
-
-Workflow `.github/workflows/release.yml` membangun APK dan menerbitkannya sebagai GitHub
-Release setiap kali tag versi didorong. Release dibuat oleh GitHub Actions, bukan oleh
-akun pemilik repositori.
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-Menjalankan workflow secara manual hanya menyimpan APK sebagai artifact, tanpa membuat
-release. Workflow memakai secret berikut, yang nilainya tidak pernah ditulis di kode:
-
-| Secret | Isi |
-| --- | --- |
-| `MONEVKU_KEYSTORE_BASE64` | berkas keystore rilis dalam bentuk base64 |
-| `MONEVKU_KEYSTORE_PASSWORD` | kata sandi keystore |
-| `MONEVKU_KEY_ALIAS` | alias kunci |
-| `MONEVKU_KEY_PASSWORD` | kata sandi kunci |
-
-Membuat isi `MONEVKU_KEYSTORE_BASE64` di komputer sendiri:
-
-```bash
-base64 -w0 monevku-release.jks
 ```
 
 ## Susunan berkas
 
 ```
 lib/
-  core/        perhitungan periode, hari kerja, uang saku, format angka
-  data/        klien API, penyimpanan lokal, repositori
-  sync/        notifikasi, penjadwal, worker latar
-  ui/          tema, komponen, halaman
+  core/        perhitungan periode 1–6, hari kerja, uang saku, format angka & status
+  data/        klien API, penyimpanan lokal, repositori dengan filter libur wilayah
+  sync/        notifikasi, alarm layar penuh native, penjadwal, worker latar
+  ui/          tema Harbor Metric Slate, komponen Material 3, halaman modular
+  update/      pemeriksa & pengunduh rilis GitHub dalam aplikasi
   widget/      jembatan data widget layar utama
-android/       proyek Android, widget layar utama, kanal notifikasi
-test/          pengujian perhitungan, kontras warna, dan penjaga hanya-baca
-tool/          pembuat ikon aplikasi dan pratinjau widget
+android/       proyek Android, widget layar utama, alarm layar penuh, FileProvider APK
+test/          pengujian perhitungan, kalender, kontras WCAG AA, updater, penjaga hanya-baca
 ```
-
-## Privasi
-
-- Kredensial disimpan terenkripsi di Android Keystore dan hanya dipakai untuk mengisi
-  formulir login resmi.
-- Aplikasi tidak mengirim data ke server lain selain domain Kemnaker yang tercantum di
-  atas.
-- Keluar dari aplikasi menyediakan dua pilihan: menyimpan kredensial atau menghapusnya
-  sekaligus dari perangkat.

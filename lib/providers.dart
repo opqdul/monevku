@@ -1,17 +1,20 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/calc.dart';
 import 'core/formatters.dart';
 import 'data/api/monev_api.dart';
-import 'data/local/app_settings.dart';
 import 'data/auth/auth_repository.dart';
 import 'data/cache/cache_store.dart';
+import 'data/local/app_settings.dart';
 import 'data/local/read_store.dart';
 import 'data/models.dart';
 import 'data/monitor_repository.dart';
+import 'sync/notification_service.dart';
+import 'sync/sync_scheduler.dart';
+import 'sync/sync_tasks.dart';
 import 'ui/pages/beranda_page.dart';
+import 'update/app_updater.dart';
 import 'widget/home_widget_service.dart';
 import 'widget/widget_payload.dart';
 
@@ -33,7 +36,6 @@ final appServicesProvider = FutureProvider<AppServices>((ref) async {
   final api = await MonevApi.create();
   final cache = await CacheStore.create();
   final auth = AuthRepository(api);
-  // Sesi yang putus di tengah pemakaian dipulihkan diam-diam lewat login ulang.
   api.onSessionLost = auth.autoLogin;
   return AppServices(
     api: api,
@@ -53,8 +55,6 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
         .restoreSession()
         .timeout(const Duration(seconds: 25), onTimeout: () => false);
     if (!restored) {
-      // Sesi berakhir sendiri: coba masuk lagi memakai kredensial tersimpan
-      // supaya pengguna tidak perlu mengetik ulang.
       restored = await services.auth
           .autoLogin()
           .timeout(const Duration(seconds: 30), onTimeout: () => false);
@@ -71,7 +71,6 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
     return ok;
   }
 
-  /// Login langsung lewat API. Mengembalikan true kalau sesi berhasil dibuat.
   Future<bool> loginWithCredentials(String username, String password) async {
     final services = await ref.read(appServicesProvider.future);
     final ok = await services.auth.loginWithCredentials(username, password);
@@ -85,6 +84,7 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
     final services = await ref.read(appServicesProvider.future);
     await services.auth.logout();
     await services.cache.clear();
+    await NotificationService.instance.cancelReminder();
     state = const AsyncData(SessionPhase.loggedOut);
     ref.invalidate(berandaProvider);
   }
@@ -93,6 +93,7 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
     final services = await ref.read(appServicesProvider.future);
     await services.auth.logoutKeepCredentials();
     await services.cache.clear();
+    await NotificationService.instance.cancelReminder();
     state = const AsyncData(SessionPhase.loggedOut);
     ref.invalidate(berandaProvider);
   }
@@ -100,6 +101,42 @@ class SessionNotifier extends AsyncNotifier<SessionPhase> {
 
 final sessionProvider =
     AsyncNotifierProvider<SessionNotifier, SessionPhase>(SessionNotifier.new);
+
+/// Satu titik status hari kerja pada Period Pulse Strip di Beranda.
+class WorkdayTick {
+  const WorkdayTick({
+    required this.date,
+    required this.status,
+    required this.isToday,
+    required this.isFuture,
+  });
+
+  final DateTime date;
+  final PresenceStatus status;
+  final bool isToday;
+  final bool isFuture;
+}
+
+/// Data lengkap untuk satu periode tertentu (Periode 1 sampai 6).
+class PeriodSnapshot {
+  const PeriodSnapshot({
+    required this.period,
+    required this.attendance,
+    required this.logs,
+    required this.stipend,
+    required this.claim,
+    required this.readiness,
+    required this.workdayTicks,
+  });
+
+  final PeriodInfo period;
+  final List<Attendance> attendance;
+  final List<DailyLog> logs;
+  final StipendBreakdown stipend;
+  final ClaimSummary? claim;
+  final ClaimsReadiness? readiness;
+  final List<WorkdayTick> workdayTicks;
+}
 
 class BerandaState {
   const BerandaState({
@@ -110,12 +147,17 @@ class BerandaState {
     required this.holidays,
     required this.announcements,
     required this.readIds,
+    required this.claim,
     required this.readiness,
     required this.stipend,
     required this.umk,
     required this.periodStart,
     required this.periodEnd,
     required this.periodIndex,
+    required this.allPeriods,
+    required this.todayWib,
+    required this.workdayTicks,
+    this.isRefreshing = false,
   });
 
   final BerandaViewData view;
@@ -125,87 +167,179 @@ class BerandaState {
   final List<Holiday> holidays;
   final List<Announcement> announcements;
   final Set<int> readIds;
+  final ClaimSummary? claim;
   final ClaimsReadiness? readiness;
-
-  /// Hitungan periode selalu ada. Angka uangnya bernilai nol selama acuan UMK
-  /// belum diatur, tetapi jumlah hari kerja tetap terisi.
   final StipendBreakdown stipend;
   final int? umk;
   final DateTime periodStart;
   final DateTime periodEnd;
   final int periodIndex;
+  final List<PeriodInfo> allPeriods;
+  final DateTime todayWib;
+  final List<WorkdayTick> workdayTicks;
+  final bool isRefreshing;
 
-  BerandaState copyWith({Set<int>? readIds}) => BerandaState(
-        view: view,
+  BerandaState copyWith({
+    BerandaViewData? view,
+    Set<int>? readIds,
+    bool? isRefreshing,
+  }) =>
+      BerandaState(
+        view: view ?? this.view,
         profile: profile,
         attendance: attendance,
         logs: logs,
         holidays: holidays,
         announcements: announcements,
         readIds: readIds ?? this.readIds,
+        claim: claim,
         readiness: readiness,
         stipend: stipend,
         umk: umk,
         periodStart: periodStart,
         periodEnd: periodEnd,
         periodIndex: periodIndex,
+        allPeriods: allPeriods,
+        todayWib: todayWib,
+        workdayTicks: workdayTicks,
+        isRefreshing: isRefreshing ?? this.isRefreshing,
       );
 }
 
 class BerandaNotifier extends AsyncNotifier<BerandaState> {
-  Duration? _serverOffset;
+  Duration _serverOffset = Duration.zero;
 
   @override
   Future<BerandaState> build() async {
     final loaded = await _load(force: false);
     await _pushWidget(loaded);
+    await _syncReminderSchedule(loaded);
     return loaded;
   }
 
-  Future<void> refresh() async {
-    state = const AsyncLoading();
-    final next = await AsyncValue.guard(() => _load(force: true));
-    state = next;
-    final value = next.value;
-    if (value != null) await _pushWidget(value);
+  /// Memperbarui data tanpa menghapus tampilan yang sudah ada di layar.
+  /// Mengembalikan pesan galat bila gagal, null bila berhasil.
+  Future<String?> refresh() async {
+    final previous = state.value;
+    if (previous != null) {
+      state = AsyncData(previous.copyWith(isRefreshing: true));
+    } else {
+      state = const AsyncLoading();
+    }
+    try {
+      final loaded = await _load(force: true);
+      state = AsyncData(loaded);
+      await _pushWidget(loaded);
+      await _syncReminderSchedule(loaded);
+      ref.invalidate(periodSnapshotProvider);
+      return null;
+    } catch (_) {
+      if (previous != null) {
+        state = AsyncData(previous.copyWith(isRefreshing: false));
+      } else {
+        state = AsyncError('Gagal memuat data magang.', StackTrace.current);
+      }
+      return 'Gagal menyinkronkan data. Menampilkan data terakhir.';
+    }
+  }
+
+  /// Mendorong ulang tampilan widget secara lokal saat tema gelap/terang
+  /// berubah, tanpa memicu muat ulang jaringan.
+  Future<void> pushWidgetOnly() async {
+    final current = state.value;
+    if (current != null) {
+      await _pushWidget(current);
+    }
   }
 
   Future<void> markAnnouncementRead(int id) async {
     final ids = await ReadStore.instance.markRead(id);
-    final current = state.value;
-    if (current != null) {
-      state = AsyncData(current.copyWith(readIds: ids));
-    }
+    _applyReadIds(ids);
   }
 
-  DateTime get serverNow =>
-      DateTime.now().add(_serverOffset ?? Duration.zero);
+  Future<void> markAllAnnouncementsRead() async {
+    final current = state.value;
+    if (current == null) return;
+    final ids = await ReadStore.instance
+        .markAllRead(current.announcements.map((a) => a.id));
+    _applyReadIds(ids);
+  }
+
+  void _applyReadIds(Set<int> ids) {
+    final current = state.value;
+    if (current == null) return;
+    final sorted = [...current.announcements]
+      ..sort((a, b) => b.id.compareTo(a.id));
+    final unreadCount =
+        current.announcements.where((a) => !ids.contains(a.id)).length;
+    final updatedView = current.view.copyWith(
+      unreadAnnouncements: unreadCount,
+      recentAnnouncements: sorted
+          .take(3)
+          .map(
+            (item) => AnnouncementPreview(
+              id: item.id,
+              title: item.title,
+              date: item.createdAt,
+              unread: !ids.contains(item.id),
+            ),
+          )
+          .toList(growable: false),
+    );
+    state = AsyncData(current.copyWith(readIds: ids, view: updatedView));
+  }
+
+  DateTime get serverNowWib =>
+      toWibWallClock(DateTime.now().toUtc().add(_serverOffset));
 
   Future<BerandaState> _load({required bool force}) async {
     final services = await ref.read(appServicesProvider.future);
     final monitor = services.monitor;
 
-    final profile = await monitor.profile(force: force);
-    final period = _resolvePeriod(profile);
-    final today = serverNow;
+    // Ambil profil & waktu server lebih dulu agar tanggal WIB akurat sejak
+    // pemuatan pertama (termasuk pada perangkat WITA/WIT).
+    final boot = await Future.wait([
+      monitor.profile(force: force),
+      monitor.serverTime(),
+    ]);
+    final profile = boot[0] as Profile;
+    final serverUtc = boot[1] as DateTime;
+    _serverOffset = serverUtc.difference(DateTime.now().toUtc());
+
+    final nowWib = serverNowWib;
+    final today = DateTime(nowWib.year, nowWib.month, nowWib.day);
+    final start = profile.startDate ?? today;
+    final end = profile.endDate ?? today;
+    final allPeriods = PeriodCalculator.allPeriods(start, end);
+    final currentIndex = PeriodCalculator.currentIndex(start, end, today);
+    final currentPeriod = allPeriods[currentIndex - 1];
 
     final results = await Future.wait([
       monitor.home(force: force),
-      monitor.dailyLogs(
+      monitor.dailyLogsForPeriod(
         participantId: profile.id,
-        month: DateTime(today.year, today.month),
+        start: currentPeriod.start,
+        end: currentPeriod.end,
         force: force,
       ),
       monitor.attendance(
         participantId: profile.id,
-        start: period.$1,
-        end: period.$2,
+        start: currentPeriod.start,
+        end: currentPeriod.end,
         force: force,
       ),
       monitor.announcements(force: force),
-      monitor.holidays(force: force),
-      monitor.serverTime(),
-      _readIds(),
+      monitor.holidaysForProfile(profile, force: force),
+      ReadStore.instance.announcementIds(),
+      monitor.paymentClaim(periodStart: currentPeriod.start, force: force),
+      profile.batchId == null
+          ? Future<ClaimsReadiness?>.value(null)
+          : monitor.claimsReadiness(
+              participantId: profile.id,
+              scheduleId: profile.batchId!,
+              periodStart: currentPeriod.start,
+              force: force,
+            ),
     ]);
 
     final home = results[0] as HomeStatus?;
@@ -213,10 +347,9 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
     final attendance = results[2] as List<Attendance>;
     final announcements = results[3] as List<Announcement>;
     final holidays = results[4] as List<Holiday>;
-    final serverTime = results[5] as DateTime;
-    final readIds = results[6] as Set<int>;
-
-    _serverOffset = serverTime.difference(DateTime.now().toUtc());
+    final readIds = results[5] as Set<int>;
+    final claim = results[6] as ClaimSummary?;
+    final readiness = results[7] as ClaimsReadiness?;
 
     final umkManual = await AppSettings.umkOverride();
     final umk = UmkDefaults.resolve(
@@ -227,82 +360,78 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
     );
     final offDays = WorkdayCalendar.parseOffDays(profile.offDays);
     final holidayDates = holidays
-        .map((holiday) => DateTime(holiday.date.year, holiday.date.month, holiday.date.day))
+        .map((h) => DateTime(h.date.year, h.date.month, h.date.day))
         .toSet();
-    final attendanceDays = attendance
-        .map((item) => AttendanceDay(
-              date: item.date,
-              kind: statusToKind(item.status),
-              approved: item.approvalStatus?.toUpperCase() == 'APPROVED',
-            ))
-        .toList(growable: false);
 
-    final todayKey = _dateKey(today);
-    final todayLog = logs.where((log) => _dateKey(log.date) == todayKey).firstOrNull;
-
-    final breakdown = StipendCalculator.compute(
-      umk: umk,
-      periodStart: period.$1,
-      periodEnd: period.$2,
+    final snapshot = buildPeriodSnapshot(
+      period: currentPeriod,
       today: today,
+      umk: umk,
       offWeekdays: offDays,
-      holidays: holidayDates,
-      attendance: attendanceDays,
+      holidayDates: holidayDates,
+      attendance: attendance,
+      logs: logs,
+      claim: claim,
+      readiness: readiness,
     );
 
-    final leaveUsed = attendanceDays
-        .where((day) => !day.date.isAfter(today) && day.kind == DayKind.leave)
-        .length;
+    final todayKey = dateKey(today);
+    final todayLog =
+        logs.where((log) => dateKey(log.date) == todayKey).firstOrNull;
+    final todayAtt =
+        attendance.where((att) => dateKey(att.date) == todayKey).firstOrNull;
+    final isTodayHoliday =
+        home?.isHoliday == true || holidayDates.contains(today);
+    final isTodayOff =
+        home?.isScheduledOffDay == true || offDays.contains(today.weekday);
 
-    final todayAtt = attendance.where((att) => _dateKey(att.date) == todayKey).firstOrNull;
-    final status = _statusOf(home: home, log: todayLog, attendance: todayAtt);
-    final midnight = DateTime(today.year, today.month, today.day)
-        .add(const Duration(days: 1));
+    final todayPresence = CalendarDay.resolvePresence(
+      kind: todayAtt == null ? null : statusToKind(todayAtt.status),
+      approvalStatus: todayAtt?.approvalStatus,
+      logState: todayLog?.state,
+      hasLog: todayLog != null,
+      isHoliday: isTodayHoliday,
+      isWeekend: isTodayOff,
+      isPast: false,
+    );
+    final logbookStatus = _presenceToLogbookStatus(todayPresence);
 
-    final sortedAnnouncements = [...announcements]..sort((a, b) => b.id.compareTo(a.id));
-    final notReported = (breakdown.workdaysElapsed -
-            breakdown.presentDays -
-            breakdown.paidLeaveDays -
-            breakdown.unpaidLeaveDays -
-            breakdown.absentDays)
-        .clamp(0, 999);
-    final paidDays = breakdown.presentDays + breakdown.paidLeaveDays;
+    final midnightWib = wibMidnightAfter(nowWib);
+    final needsCountdown = logbookStatus == LogbookStatus.empty ||
+        logbookStatus == LogbookStatus.needAction;
 
-    // Klaim kesiapan pengajuan uang saku dinilai dari periode berjalan.
-    final readiness = profile.batchId == null
-        ? null
-        : await monitor.claimsReadiness(
-            participantId: profile.id,
-            scheduleId: profile.batchId!,
-            periodStart: period.$1,
-            force: force,
-          );
+    final sortedAnnouncements = [...announcements]
+      ..sort((a, b) => b.id.compareTo(a.id));
+    final breakdown = snapshot.stipend;
+    final leaveUsed = breakdown.paidLeaveDays +
+        breakdown.pendingPaidLeaveDays +
+        breakdown.unpaidLeaveDays;
 
     final view = BerandaViewData(
       name: profile.name,
-      unit: [profile.company, profile.jobRole]
-          .whereType<String>()
-          .where((part) => part.isNotEmpty)
-          .join(', '),
+      unit: profile.unitLabel,
       photoUrl: profile.photoUrl,
-      logbookStatus: status,
-      countdown: status == LogbookStatus.empty || status == LogbookStatus.pending
-          ? midnight.difference(today)
-          : null,
+      todayWib: today,
+      logbookStatus: logbookStatus,
+      countdown: needsCountdown ? midnightWib.difference(nowWib) : null,
       leaveUsed: leaveUsed,
       leaveQuota: paidLeaveQuotaPerPeriod,
       umk: umk,
       regencyName: profile.regencyName,
       realized: breakdown.realized,
+      pendingRealized: breakdown.pendingRealized,
       projection: breakdown.projection,
       presentDays: breakdown.presentDays,
-      paidDays: paidDays,
-      notReportedDays: notReported,
+      pendingDays: breakdown.pendingPayableDays,
+      paidDays: breakdown.approvedPayableDays,
+      approvedPercent: breakdown.approvedPercent,
+      notReportedDays: breakdown.missingDays,
       workdaysElapsed: breakdown.workdaysElapsed,
       workdaysTotal: breakdown.workdaysInPeriod,
-      periodIndex: period.$3,
-      periodStart: period.$1,
-      periodEnd: period.$2,
+      periodIndex: currentPeriod.index,
+      totalPeriods: allPeriods.length,
+      periodStart: currentPeriod.start,
+      periodEnd: currentPeriod.end,
       unreadAnnouncements:
           announcements.where((item) => !readIds.contains(item.id)).length,
       recentAnnouncements: sortedAnnouncements
@@ -316,7 +445,8 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
             ),
           )
           .toList(growable: false),
-      syncedLabel: 'Diperbarui ${formatTime(today)}',
+      workdayTicks: snapshot.workdayTicks,
+      syncedLabel: 'Diperbarui ${formatTime(nowWib)} WIB',
     );
 
     return BerandaState(
@@ -327,16 +457,19 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
       holidays: holidays,
       announcements: announcements,
       readIds: readIds,
+      claim: claim,
       readiness: readiness,
       stipend: breakdown,
       umk: umk,
-      periodStart: period.$1,
-      periodEnd: period.$2,
-      periodIndex: period.$3,
+      periodStart: currentPeriod.start,
+      periodEnd: currentPeriod.end,
+      periodIndex: currentPeriod.index,
+      allPeriods: allPeriods,
+      todayWib: today,
+      workdayTicks: snapshot.workdayTicks,
     );
   }
 
-  /// Menyimpan data ringkas ke widget layar utama.
   Future<void> _pushWidget(BerandaState current) async {
     final payload = WidgetPayload.build(
       profile: current.profile,
@@ -352,56 +485,220 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
     await HomeWidgetService.push(payload.toMap());
   }
 
-  Future<Set<int>> _readIds() => ReadStore.instance.announcementIds();
+  /// Menyelaraskan konteks pengingat dan jadwal alarm dengan hari libur &
+  /// status logbook hari ini supaya alarm tidak pernah salah bunyi.
+  Future<void> _syncReminderSchedule(BerandaState current) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if ((prefs.getString(backgroundWorkerErrorKey) ?? '').isNotEmpty) {
+        await prefs.setString(backgroundWorkerErrorKey, '');
+      }
+      final hour = prefs.getInt(reminderHourKey) ?? 19;
+      final minute = prefs.getInt(reminderMinuteKey) ?? 0;
+      final fullScreen = await AppSettings.fullScreenAlarmEnabled();
+      final offWeekdays =
+          WorkdayCalendar.parseOffDays(current.profile.offDays);
+      final holidayDates = current.holidays
+          .map((h) => DateTime(h.date.year, h.date.month, h.date.day))
+          .toSet();
+      final status = current.view.logbookStatus;
+      final doneOrOff = status != LogbookStatus.empty &&
+          status != LogbookStatus.needAction;
 
-  LogbookStatus _statusOf({HomeStatus? home, DailyLog? log, Attendance? attendance}) {
-    if (home?.isHoliday == true || home?.isScheduledOffDay == true) {
-      return LogbookStatus.offDay;
-    }
-    if (log == null && attendance == null) return LogbookStatus.empty;
-
-    final normLog = log?.state.trim().toUpperCase();
-    final normAppr = attendance?.approvalStatus?.trim().toUpperCase();
-
-    if (_isNeedAction(normLog) || _isNeedAction(normAppr)) {
-      return LogbookStatus.needAction;
-    }
-    if (normLog == 'REJECTED' ||
-        normLog == 'DITOLAK' ||
-        normAppr == 'REJECTED' ||
-        normAppr == 'DITOLAK') {
-      return LogbookStatus.rejected;
-    }
-    if (normLog == 'APPROVED' ||
-        normLog == 'DISETUJUI' ||
-        normAppr == 'APPROVED' ||
-        normAppr == 'DISETUJUI') {
-      return LogbookStatus.approved;
-    }
-    return LogbookStatus.pending;
+      await persistReminderContext(
+        todayWib: current.todayWib,
+        todayDoneOrOff: doneOrOff,
+        offWeekdays: offWeekdays,
+        holidays: holidayDates,
+      );
+      if (doneOrOff) {
+        await NotificationService.instance.cancelReminder();
+      }
+      await SyncScheduler.ensureScheduled(
+        reminderHour: hour,
+        reminderMinute: minute,
+        forceReplace: doneOrOff,
+        fullScreenAlarm: fullScreen,
+        skipToday: doneOrOff,
+        offWeekdays: offWeekdays,
+        holidays: holidayDates,
+      );
+    } catch (_) {}
   }
 
-  static bool _isNeedAction(String? state) =>
-      state == 'REVISION' ||
-      state == 'REVISI' ||
-      state == 'NEED_ACTION' ||
-      state == 'ACTION_REQUIRED' ||
-      state == 'PERLU_TINDAKAN';
+  static LogbookStatus _presenceToLogbookStatus(PresenceStatus presence) =>
+      switch (presence) {
+        PresenceStatus.hadirDisetujui => LogbookStatus.approved,
+        PresenceStatus.izinDisetujui => LogbookStatus.leave,
+        PresenceStatus.tidakHadir => LogbookStatus.absent,
+        PresenceStatus.kehadiranDitolak => LogbookStatus.rejected,
+        PresenceStatus.perluTindakanAnda => LogbookStatus.needAction,
+        PresenceStatus.menungguMentor => LogbookStatus.pending,
+        PresenceStatus.hariLibur => LogbookStatus.offDay,
+        PresenceStatus.belumDiisi => LogbookStatus.empty,
+      };
+}
 
-  (DateTime, DateTime, int) _resolvePeriod(Profile profile) {
-    final start = profile.startDate ?? serverNow;
-    final end = profile.endDate ?? serverNow;
-    final period = PeriodCalculator.currentPeriod(start, end, serverNow);
-    final index = PeriodCalculator.currentIndex(start, end, serverNow);
-    return (period.$1, period.$2, index);
-  }
+/// Menghitung seluruh rincian kehadiran, uang saku, dan titik pulse untuk satu
+/// periode (dipakai bersama oleh Beranda dan pemilih Periode 1–6).
+PeriodSnapshot buildPeriodSnapshot({
+  required PeriodInfo period,
+  required DateTime today,
+  required int? umk,
+  required Set<int> offWeekdays,
+  required Set<DateTime> holidayDates,
+  required List<Attendance> attendance,
+  required List<DailyLog> logs,
+  required ClaimSummary? claim,
+  required ClaimsReadiness? readiness,
+}) {
+  final logByDate = {for (final log in logs) dateKey(log.date): log};
+  final attByDate = {for (final att in attendance) dateKey(att.date): att};
 
-  static String _dateKey(DateTime date) =>
-      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  final attendanceDays = attendance.map((item) {
+    final log = logByDate[dateKey(item.date)];
+    return AttendanceDay(
+      date: item.date,
+      kind: statusToKind(item.status),
+      approved: isApprovedState(item.approvalStatus) ||
+          isApprovedState(log?.state),
+      rejected: isRejectedState(item.approvalStatus) ||
+          isRejectedState(log?.state),
+      needAction: isNeedActionState(item.approvalStatus) ||
+          isNeedActionState(log?.state),
+    );
+  }).toList(growable: false);
+
+  final breakdown = StipendCalculator.compute(
+    umk: umk,
+    periodStart: period.start,
+    periodEnd: period.end,
+    today: today,
+    offWeekdays: offWeekdays,
+    holidays: holidayDates,
+    attendance: attendanceDays,
+  );
+
+  final workdays = WorkdayCalendar.workdays(
+    start: period.start,
+    end: period.end,
+    offWeekdays: offWeekdays,
+    holidays: holidayDates,
+  );
+  final cleanToday = DateTime(today.year, today.month, today.day);
+
+  final ticks = workdays.map((day) {
+    final key = dateKey(day);
+    final att = attByDate[key];
+    final log = logByDate[key];
+    final isToday = day.year == cleanToday.year &&
+        day.month == cleanToday.month &&
+        day.day == cleanToday.day;
+    final isFuture = day.isAfter(cleanToday);
+    final status = CalendarDay.resolvePresence(
+      kind: att == null ? null : statusToKind(att.status),
+      approvalStatus: att?.approvalStatus,
+      logState: log?.state,
+      hasLog: log != null,
+      isHoliday: false,
+      isWeekend: false,
+      isPast: day.isBefore(cleanToday),
+    );
+    return WorkdayTick(
+      date: day,
+      status: status,
+      isToday: isToday,
+      isFuture: isFuture,
+    );
+  }).toList(growable: false);
+
+  return PeriodSnapshot(
+    period: period,
+    attendance: attendance,
+    logs: logs,
+    stipend: breakdown,
+    claim: claim,
+    readiness: readiness,
+    workdayTicks: ticks,
+  );
 }
 
 final berandaProvider =
     AsyncNotifierProvider<BerandaNotifier, BerandaState>(BerandaNotifier.new);
+
+/// Memuat data Riwayat & Uang Saku untuk periode pilihan pengguna (Periode 1–6).
+final periodSnapshotProvider =
+    FutureProvider.family<PeriodSnapshot, int>((ref, periodIndex) async {
+  final beranda = await ref.watch(berandaProvider.future);
+  final clamped = periodIndex.clamp(1, beranda.allPeriods.length);
+  final target = beranda.allPeriods[clamped - 1];
+
+  // Periode berjalan langsung memakai data yang sudah dimuat Beranda.
+  if (target.index == beranda.periodIndex) {
+    return PeriodSnapshot(
+      period: target,
+      attendance: beranda.attendance,
+      logs: beranda.logs,
+      stipend: beranda.stipend,
+      claim: beranda.claim,
+      readiness: beranda.readiness,
+      workdayTicks: beranda.workdayTicks,
+    );
+  }
+
+  final services = await ref.read(appServicesProvider.future);
+  final monitor = services.monitor;
+  final profile = beranda.profile;
+
+  final results = await Future.wait([
+    monitor.attendance(
+      participantId: profile.id,
+      start: target.start,
+      end: target.end,
+    ),
+    monitor.dailyLogsForPeriod(
+      participantId: profile.id,
+      start: target.start,
+      end: target.end,
+    ),
+    monitor.paymentClaim(periodStart: target.start),
+    profile.batchId == null
+        ? Future<ClaimsReadiness?>.value(null)
+        : monitor.claimsReadiness(
+            participantId: profile.id,
+            scheduleId: profile.batchId!,
+            periodStart: target.start,
+          ),
+  ]);
+
+  final attendance = results[0] as List<Attendance>;
+  final logs = results[1] as List<DailyLog>;
+  final claim = results[2] as ClaimSummary?;
+  final readiness = results[3] as ClaimsReadiness?;
+  final offDays = WorkdayCalendar.parseOffDays(profile.offDays);
+  final holidayDates = beranda.holidays
+      .map((h) => DateTime(h.date.year, h.date.month, h.date.day))
+      .toSet();
+
+  return buildPeriodSnapshot(
+    period: target,
+    today: beranda.todayWib,
+    umk: beranda.umk,
+    offWeekdays: offDays,
+    holidayDates: holidayDates,
+    attendance: attendance,
+    logs: logs,
+    claim: claim,
+    readiness: readiness,
+  );
+});
+
+/// Pemeriksaan pembaruan aplikasi otomatis saat peluncuran (maks 1x/24 jam).
+final appUpdateProvider = FutureProvider<AppRelease?>((ref) async {
+  final result = await AppUpdater.instance.check(manual: false);
+  return result.available;
+});
 
 extension FirstOrNullX<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;

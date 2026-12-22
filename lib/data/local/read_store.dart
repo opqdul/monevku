@@ -23,6 +23,16 @@ class ReadStore {
     return raw.map(int.tryParse).whereType<int>().toSet();
   }
 
+  Future<Set<int>> markAllRead(Iterable<int> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_keyAnnouncements)?.toSet() ?? <String>{};
+    for (final id in ids) {
+      raw.add(id.toString());
+    }
+    await prefs.setStringList(_keyAnnouncements, raw.toList());
+    return raw.map(int.tryParse).whereType<int>().toSet();
+  }
+
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyAnnouncements);

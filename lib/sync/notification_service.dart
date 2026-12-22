@@ -1,6 +1,11 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/calc.dart';
+import '../core/formatters.dart';
+import 'native_bridge.dart';
 
 class NotificationService {
   NotificationService._();
@@ -10,21 +15,31 @@ class NotificationService {
   static const channelReminder = 'pengingat';
   static const channelStatus = 'status';
   static const channelAnnouncement = 'pengumuman';
+  static const channelSession = 'sesi';
 
   static const int idReminder = 1001;
   static const int idStatus = 1002;
   static const int idAnnouncement = 1003;
+  static const int idSession = 1004;
 
-  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static const _payloadOpenSite = 'open_site';
+
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+  bool _initialized = false;
 
   Future<void> init() async {
+    if (_initialized) return;
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
 
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     );
-    await _plugin.initialize(settings: settings);
+    await _plugin.initialize(
+      settings: settings,
+      onDidReceiveNotificationResponse: _onNotificationTap,
+    );
 
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -50,16 +65,38 @@ class NotificationService {
         description: 'Pengumuman baru dari MagangHub',
       ),
     );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        channelSession,
+        'Status sesi',
+        description: 'Pemberitahuan saat sesi login perlu diperbarui',
+      ),
+    );
+    _initialized = true;
   }
 
-  Future<bool> requestPermission() async {
+  static void _onNotificationTap(NotificationResponse response) {
+    if (response.payload == _payloadOpenSite) {
+      launchUrl(
+        Uri.parse('https://monev.maganghub.kemnaker.go.id/dashboard'),
+        mode: LaunchMode.externalApplication,
+      );
+    }
+  }
+
+  /// Hanya meminta izin notifikasi biasa (tidak melempar pengguna ke Pengaturan
+  /// Android secara mendadak saat baru masuk).
+  Future<bool> requestNotificationPermission() async {
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    // Izin alarm presisi dipisah dari izin notifikasi: kalau pengguna menolak
-    // alarm presisi, notifikasi biasa tetap boleh jalan dan jangan sampai
-    // dilaporkan sebagai "notifikasi mati".
-    await android?.requestExactAlarmsPermission();
     return await android?.requestNotificationsPermission() ?? false;
+  }
+
+  /// Meminta izin alarm presisi secara eksplisit dari halaman Akun.
+  Future<void> requestExactAlarmPermission() async {
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestExactAlarmsPermission();
   }
 
   /// Status izin notifikasi saat ini, tanpa meminta ulang.
@@ -69,23 +106,25 @@ class NotificationService {
     return await android?.areNotificationsEnabled() ?? false;
   }
 
-  /// Menjadwalkan pengingat jam tertentu secara presisi (Exact Alarm) memakai
-  /// AlarmManager Android (zonedSchedule), sehingga tidak mudah ditunda Doze.
+  /// Menjadwalkan pengingat pada hari kerja berikutnya (WIB).
   ///
-  /// Alarm ini sekali jalan, bukan berulang harian. Alasannya: pembatalan saat
-  /// logbook sudah diisi tidak ikut menghapus jadwal hari-hari berikutnya, dan
-  /// alarm tidak pernah menembak pada hari libur. Worker latar yang memasangnya
-  /// lagi untuk hari berikutnya.
+  /// Bila [forceReplace] bernilai true (misalnya saat pengguna mengganti jam
+  /// pengingat), alarm lama dibatalkan terlebih dahulu agar jadwal baru benar-
+  /// benar menggantikan jadwal sebelumnya.
   Future<void> scheduleExactLogbookReminder({
     required int hour,
     required int minute,
+    bool forceReplace = false,
+    bool fullScreenAlarm = false,
+    bool skipToday = false,
+    Set<int> offWeekdays = const {DateTime.saturday, DateTime.sunday},
+    Set<DateTime> holidays = const {},
   }) async {
     try {
-      final pending = await _plugin.pendingNotificationRequests();
-      if (pending.any((request) => request.id == idReminder)) return;
-
+      await init();
       final now = tz.TZDateTime.now(tz.local);
-      var scheduledDate = tz.TZDateTime(
+      final todayDate = DateTime(now.year, now.month, now.day);
+      final todaySlot = tz.TZDateTime(
         tz.local,
         now.year,
         now.month,
@@ -93,24 +132,54 @@ class NotificationService {
         hour,
         minute,
       );
-      if (scheduledDate.isBefore(now)) {
-        scheduledDate = scheduledDate.add(const Duration(days: 1));
-      }
-
+      final startFromToday = !skipToday && todaySlot.isAfter(now);
+      final targetDay = WorkdayCalendar.nextWorkday(
+        from: todayDate,
+        offWeekdays: offWeekdays,
+        holidays: holidays,
+        includeFrom: startFromToday,
+      );
+      final scheduledDate = tz.TZDateTime(
+        tz.local,
+        targetDay.year,
+        targetDay.month,
+        targetDay.day,
+        hour,
+        minute,
+      );
       final midnight = tz.TZDateTime(
         tz.local,
-        scheduledDate.year,
-        scheduledDate.month,
-        scheduledDate.day,
+        targetDay.year,
+        targetDay.month,
+        targetDay.day,
         23,
         59,
       );
-      final remainingDuration = midnight.difference(scheduledDate);
-      final hoursRemaining = remainingDuration.inHours;
-      final minutesRemaining = remainingDuration.inMinutes % 60;
-      final remainingStr = hoursRemaining > 0
-          ? '$hoursRemaining jam $minutesRemaining menit'
-          : '$minutesRemaining menit';
+      final remaining = midnight.difference(scheduledDate);
+      final remainingStr = formatCountdown(remaining);
+
+      if (fullScreenAlarm) {
+        // Batalkan notifikasi biasa agar tidak ganda, lalu pasang alarm penuh
+        // memakai AlarmManager.setAlarmClock di sisi Android native.
+        await _plugin.cancel(id: idReminder);
+        await NativeBridge.scheduleFullScreenAlarm(
+          triggerAtMillis: scheduledDate.millisecondsSinceEpoch,
+          deadlineMillis: midnight.millisecondsSinceEpoch,
+          title: 'Logbook hari ini belum diisi',
+          subtitle: 'Sisa $remainingStr sampai 23:59 WIB',
+        );
+        return;
+      }
+
+      // Mode notifikasi biasa: pastikan alarm layar penuh native dimatikan.
+      await NativeBridge.cancelFullScreenAlarm();
+
+      if (forceReplace) {
+        await _plugin.cancel(id: idReminder);
+      } else {
+        final pending = await _plugin.pendingNotificationRequests();
+        if (pending.any((request) => request.id == idReminder)) return;
+      }
 
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
@@ -121,7 +190,7 @@ class NotificationService {
           importance: Importance.max,
           priority: Priority.high,
           styleInformation: BigTextStyleInformation(
-            'Sisa waktu sampai 23:59 WIB: $remainingStr. Ketuk untuk mengisi logbook sekarang.',
+            'Sisa waktu sampai 23:59 WIB: $remainingStr. Ketuk untuk membuka situs MagangHub.',
           ),
         ),
       );
@@ -129,9 +198,10 @@ class NotificationService {
       await _plugin.zonedSchedule(
         id: idReminder,
         title: 'Logbook hari ini belum diisi',
-        body: 'Sisa waktu sampai 23:59 WIB: $remainingStr',
+        body: 'Sisa $remainingStr sampai 23:59 WIB',
         scheduledDate: scheduledDate,
         notificationDetails: details,
+        payload: _payloadOpenSite,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       );
     } catch (_) {
@@ -139,55 +209,71 @@ class NotificationService {
     }
   }
 
-  /// Batalkan notifikasi pengingat jika logbook sudah diisi atau hari libur.
+  /// Batalkan pengingat hari ini jika logbook sudah diisi atau hari libur.
   Future<void> cancelReminder() async {
     try {
       await _plugin.cancel(id: idReminder);
+      await NativeBridge.cancelFullScreenAlarm();
     } catch (_) {}
   }
 
-  /// Mengirim satu contoh untuk tiap kanal, dipakai tombol uji di halaman Akun.
+  /// Mengirim satu contoh untuk kanal pengingat, status, dan pengumuman.
   Future<void> sendTestNotifications() async {
-    await showLogbookReminder('5 jam 12 menit');
-    await showStatusChange('Laporan 22 Sep 2026 sekarang disetujui');
+    await init();
+    await showLogbookReminder('4j 15m');
+    await showStatusChange('Laporan 21 Des sekarang disetujui');
     await showNewAnnouncement('Contoh pengumuman MagangHub', 1);
   }
 
   Future<void> showLogbookReminder(String remaining) => _show(
         id: idReminder,
-        channel: channelReminder,
+        channelId: channelReminder,
+        channelName: 'Pengingat logbook',
         title: 'Logbook hari ini belum diisi',
-        body: 'Sisa waktu sampai 23:59 WIB: $remaining',
+        body: 'Sisa $remaining sampai 23:59 WIB. Ketuk untuk membuka MagangHub.',
         importance: Importance.max,
         priority: Priority.high,
+        payload: _payloadOpenSite,
       );
 
   Future<void> showStatusChange(String message) => _show(
         id: idStatus,
-        channel: channelStatus,
+        channelId: channelStatus,
+        channelName: 'Perubahan status',
         title: 'Status logbook berubah',
         body: message,
       );
 
   Future<void> showNewAnnouncement(String title, int count) => _show(
         id: idAnnouncement,
-        channel: channelAnnouncement,
+        channelId: channelAnnouncement,
+        channelName: 'Pengumuman',
         title: 'Pengumuman baru',
         body: count > 1 ? '$count pengumuman baru' : title,
       );
 
+  Future<void> showSessionExpired(String message) => _show(
+        id: idSession,
+        channelId: channelSession,
+        channelName: 'Status sesi',
+        title: 'Sesi MagangHub berakhir',
+        body: message,
+      );
+
   Future<void> _show({
     required int id,
-    required String channel,
+    required String channelId,
+    required String channelName,
     required String title,
     required String body,
     Importance importance = Importance.defaultImportance,
     Priority priority = Priority.defaultPriority,
+    String? payload,
   }) async {
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        channel,
-        channel,
+        channelId,
+        channelName,
         importance: importance,
         priority: priority,
         styleInformation: BigTextStyleInformation(body),
@@ -199,6 +285,7 @@ class NotificationService {
         title: title,
         body: body,
         notificationDetails: details,
+        payload: payload,
       );
     } catch (_) {
       // notifikasi bersifat pelengkap

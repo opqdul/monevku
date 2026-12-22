@@ -29,6 +29,20 @@ class _SessionLostHandler {
   }
 }
 
+/// Menyatukan penyegaran token saat beberapa permintaan paralel menerima 401
+/// secara bersamaan, mencegah badai refresh/auto-login.
+class _RefreshCoordinator {
+  Future<String?>? _inFlight;
+
+  Future<String?> run(Future<String?> Function() action) {
+    final existing = _inFlight;
+    if (existing != null) return existing;
+    final future = action().whenComplete(() => _inFlight = null);
+    _inFlight = future;
+    return future;
+  }
+}
+
 // Beberapa layanan Kemnaker memeriksa User-Agent, jadi dipakai UA browser yang wajar.
 const browserUserAgent =
     'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) '
@@ -45,10 +59,6 @@ class TokenStore {
   String? token;
   int expiresAtMillis = 0;
 
-  bool get hasFreshToken =>
-      token != null &&
-      expiresAtMillis - DateTime.now().millisecondsSinceEpoch > 5 * 60 * 1000;
-
   void set(String jwt) {
     token = jwt;
     expiresAtMillis = _expiryFromJwt(jwt);
@@ -63,8 +73,11 @@ class TokenStore {
     try {
       final parts = jwt.split('.');
       if (parts.length < 2) return 0;
-      final payload = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload =
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
       final map = jsonDecode(payload) as Map<String, dynamic>;
+      final exp = (map['exp'] as num?)?.toInt();
+      if (exp != null && exp > 0) return exp * 1000;
       final ttl = (map['ttl'] as num?)?.toInt() ?? 0;
       if (ttl <= 0) return 0;
       return DateTime.now().millisecondsSinceEpoch + ttl * 1000;
@@ -81,7 +94,9 @@ class MonevApi {
     this._ssoDio,
     this.tokenStore,
     this.cookieJar,
+    this.ssoCookieJar,
     this._sessionLost,
+    this._refreshCoordinator,
   );
 
   final Dio _dio;
@@ -89,7 +104,9 @@ class MonevApi {
   final Dio _ssoDio;
   final TokenStore tokenStore;
   final PersistCookieJar cookieJar;
+  final PersistCookieJar ssoCookieJar;
   final _SessionLostHandler _sessionLost;
+  final _RefreshCoordinator _refreshCoordinator;
 
   /// Dipanggil saat token tidak bisa diperpanjang. Kalau berhasil memulihkan
   /// sesi (misalnya lewat login ulang memakai kredensial tersimpan), permintaan
@@ -99,8 +116,10 @@ class MonevApi {
 
   static Future<MonevApi> create() async {
     final sessionLost = _SessionLostHandler();
+    final coordinator = _RefreshCoordinator();
     final dir = await getApplicationSupportDirectory();
-    final cookieJar = PersistCookieJar(storage: FileStorage('${dir.path}/cookies'));
+    final cookieJar =
+        PersistCookieJar(storage: FileStorage('${dir.path}/cookies'));
     final ssoCookieJar =
         PersistCookieJar(storage: FileStorage('${dir.path}/cookies_sso'));
     final tokenStore = TokenStore();
@@ -129,7 +148,7 @@ class MonevApi {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          if (options.headers.remove(_skipAuthHeader) == true) {
+          if (options.headers.remove(_skipAuthHeader) != null) {
             options.headers.remove('Authorization');
           } else {
             final token = tokenStore.token;
@@ -143,8 +162,11 @@ class MonevApi {
           final options = error.requestOptions;
           final alreadyRetried = options.extra[_retriedFlag] == true;
           if (error.response?.statusCode == 401 && !alreadyRetried) {
-            var refreshed = await _refreshTokenWith(refreshDio, tokenStore);
-            refreshed ??= await sessionLost.call() ? tokenStore.token : null;
+            final refreshed = await coordinator.run(() async {
+              final next = await _refreshTokenWith(refreshDio, tokenStore);
+              if (next != null) return next;
+              return await sessionLost.call() ? tokenStore.token : null;
+            });
             if (refreshed != null) {
               try {
                 final retry = options;
@@ -162,12 +184,20 @@ class MonevApi {
       ),
     );
 
-    return MonevApi._(dio, refreshDio, ssoDio, tokenStore, cookieJar, sessionLost)
-      ..enableDebugLogging();
+    return MonevApi._(
+      dio,
+      refreshDio,
+      ssoDio,
+      tokenStore,
+      cookieJar,
+      ssoCookieJar,
+      sessionLost,
+      coordinator,
+    )..enableDebugLogging();
   }
 
-  /// Mencatat permintaan dan balasan di mode debug, dipakai saat menelusuri
-  /// kegagalan masuk ke akun Kemnaker. Isi balasan penukaran token tidak dicatat.
+  /// Mencatat permintaan dan balasan di mode debug. Isi balasan sensitif
+  /// (login, callback, refresh) tidak pernah dicatat.
   static Interceptor debugLogger() => InterceptorsWrapper(
         onRequest: (options, handler) {
           debugPrint('[api] ${options.method} ${options.uri}');
@@ -175,8 +205,8 @@ class MonevApi {
         },
         onResponse: (response, handler) {
           final path = response.requestOptions.uri.path;
-          final sensitive = path.contains('callback') || path.contains('refresh');
-          final body = sensitive ? '(disembunyikan)' : '${response.data}';
+          final body =
+              sensitivePath(path) ? '(disembunyikan)' : '${response.data}';
           debugPrint(
             '[api] ${response.statusCode} $path '
             '${body.length > 300 ? body.substring(0, 300) : body}',
@@ -185,7 +215,9 @@ class MonevApi {
         },
         onError: (error, handler) {
           final path = error.requestOptions.uri.path;
-          final body = sensitivePath(path) ? '(disembunyikan)' : '${error.response?.data}';
+          final body = sensitivePath(path)
+              ? '(disembunyikan)'
+              : '${error.response?.data}';
           debugPrint(
             '[api] ${error.response?.statusCode ?? '-'} $path '
             '${error.message} ${body.length > 200 ? body.substring(0, 200) : body}',
@@ -195,7 +227,9 @@ class MonevApi {
       );
 
   static bool sensitivePath(String path) =>
-      path.contains('callback') || path.contains('refresh');
+      path.contains('callback') ||
+      path.contains('refresh') ||
+      path.contains('login');
 
   void enableDebugLogging() {
     if (!kDebugMode) return;
@@ -204,20 +238,8 @@ class MonevApi {
   }
 
   /// Login langsung lewat API, tanpa browser.
-  ///
-  /// Langkahnya:
-  /// 1. Kirim kredensial sebagai JSON ke `account.kemnaker.go.id/auth/login`.
-  /// 2. Ambil alamat otorisasi dari `/auth/login` di API monev.
-  /// 3. Ikuti alamat otorisasi tanpa mengikuti alihan, lalu ambil `code` dan `state`.
-  /// 4. Tukar `code` lewat `/auth/login/callback`; di sini token dan cookie refresh diterima.
-  ///
-  /// Mengembalikan true kalau token berhasil didapat. Kalau server membalas bentuk lain
-  /// (misal halaman verifikasi), pemanggil bisa memakai jalur browser sebagai cadangan.
   Future<bool> loginWithCredentials(String username, String password) async {
     try {
-      // Server SSO menjawab 302 saat kredensial diterima, dan 200 berisi
-      // {"data":{"authenticated":true}} pada sebagian keadaan. Keduanya dianggap
-      // lanjut; yang menentukan berhasil atau tidak adalah penukaran kode di bawah.
       final loginRes = await _ssoDio.post<dynamic>(
         '/auth/login',
         data: {'username': username.trim(), 'password': password},
@@ -282,7 +304,22 @@ class MonevApi {
         },
       );
 
-  static Future<String?> _refreshTokenWith(Dio refreshDio, TokenStore store) async {
+  static String? _extractAccessToken(Map<String, dynamic>? data) {
+    if (data == null) return null;
+    final direct = data['access_token'];
+    if (direct is String && direct.isNotEmpty) return direct;
+    final nested = data['data'];
+    if (nested is Map<String, dynamic>) {
+      final inner = nested['access_token'];
+      if (inner is String && inner.isNotEmpty) return inner;
+    }
+    return null;
+  }
+
+  static Future<String?> _refreshTokenWith(
+    Dio refreshDio,
+    TokenStore store,
+  ) async {
     try {
       final res = await refreshDio.post<Map<String, dynamic>>(
         '/auth/refresh',
@@ -291,8 +328,8 @@ class MonevApi {
           headers: {_skipAuthHeader: 'true'},
         ),
       );
-      final token = res.data?['access_token'] as String?;
-      if (token != null && token.isNotEmpty) {
+      final token = _extractAccessToken(res.data);
+      if (token != null) {
         store.set(token);
         return token;
       }
@@ -304,7 +341,9 @@ class MonevApi {
   }
 
   Future<bool> refresh() async =>
-      await _refreshTokenWith(_refreshDio, tokenStore) != null;
+      await _refreshCoordinator
+          .run(() => _refreshTokenWith(_refreshDio, tokenStore)) !=
+      null;
 
   Future<void> logout() async {
     try {
@@ -312,6 +351,9 @@ class MonevApi {
     } catch (_) {}
     tokenStore.clear();
     await cookieJar.deleteAll();
+    // Bersihkan juga sesi SSO SIAPkerja agar ganti akun tidak otomatis masuk
+    // kembali ke akun lama.
+    await ssoCookieJar.deleteAll();
   }
 
   Future<String> loginUrl() async {
@@ -332,12 +374,8 @@ class MonevApi {
       queryParameters: {'code': code, 'state': state},
       options: Options(headers: {_skipAuthHeader: 'true'}),
     );
-    final data = res.data;
-    if (data == null) return null;
-    final nested = data['data'];
-    final token = data['access_token'] ??
-        (nested is Map<String, dynamic> ? nested['access_token'] : null);
-    if (token is String && token.isNotEmpty) {
+    final token = _extractAccessToken(res.data);
+    if (token != null) {
       tokenStore.set(token);
       return token;
     }
@@ -402,12 +440,40 @@ class MonevApi {
     return _rawList(res);
   }
 
+  /// Mengambil seluruh halaman `/holidays` (mis. >100 entri untuk 2026–2027)
+  /// supaya hari libur akhir periode tidak terpotong di halaman 1.
   Future<List<Map<String, dynamic>>> holidays({int limit = 100}) async {
-    final res = await _dio.get<Map<String, dynamic>>(
-      '/holidays',
-      queryParameters: {'page': 1, 'limit': limit},
-    );
-    return _rawList(res);
+    final all = <Map<String, dynamic>>[];
+    var page = 1;
+    while (page <= 10) {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/holidays',
+        queryParameters: {'page': page, 'limit': limit},
+      );
+      final batch = _rawList(res);
+      all.addAll(batch);
+      final total = (res.data?['total'] as num?)?.toInt();
+      if (batch.length < limit) break;
+      if (total != null && all.length >= total) break;
+      page += 1;
+    }
+    return all;
+  }
+
+  /// Mengambil status pengajuan uang saku yang sudah pernah diajukan pada
+  /// periode tertentu (Periode 1–6). Murni permintaan baca (GET).
+  Future<List<Map<String, dynamic>>> paymentClaims({
+    required DateTime periodStart,
+  }) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/payment/claims',
+        queryParameters: {'period_start': _dateString(periodStart)},
+      );
+      return _rawList(res);
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<Map<String, dynamic>?> claimsReadiness({
@@ -433,7 +499,9 @@ class MonevApi {
   static Map<String, dynamic> _data(Response<Map<String, dynamic>> res) =>
       (res.data?['data'] as Map<String, dynamic>?) ?? const {};
 
-  static List<Map<String, dynamic>> _rawList(Response<Map<String, dynamic>> res) {
+  static List<Map<String, dynamic>> _rawList(
+    Response<Map<String, dynamic>> res,
+  ) {
     final items = res.data?['data'];
     if (items is! List) return const [];
     return items.whereType<Map<String, dynamic>>().toList(growable: false);

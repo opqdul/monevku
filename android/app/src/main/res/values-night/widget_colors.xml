@@ -1,22 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_bg">#1C1917</color>
-    <color name="widget_text">#F3EFEC</color>
-    <color name="widget_muted">#A8A0A8</color>
-    <color name="widget_divider">#322C28</color>
-    <color name="widget_accent">#A5B4FC</color>
-    <color name="widget_accent_bg">#322A73</color>
-    <color name="widget_on_accent">#DCD8FF</color>
-    <color name="widget_chip_bg">#26221F</color>
+    <!-- Harbor Metric Slate mode gelap (cadangan Android 7–11). -->
+    <color name="widget_bg">#171D24</color>
+    <color name="widget_text">#EDF2F7</color>
+    <color name="widget_muted">#8A9BB0</color>
+    <color name="widget_divider">#253240</color>
+    <color name="widget_accent">#59C3D6</color>
+    <color name="widget_accent_bg">#133942</color>
+    <color name="widget_on_accent">#59C3D6</color>
+    <color name="widget_chip_bg">#1F2731</color>
+    <color name="widget_bg_neutral">#171D24</color>
 
-    <color name="widget_bg_mint">#123A34</color>
-    <color name="widget_bg_mango">#3A2C12</color>
-    <color name="widget_bg_pink">#3A1B28</color>
-    <color name="widget_bg_red">#3A1A1A</color>
-    <color name="widget_bg_neutral">#1C1917</color>
-
-    <color name="widget_on_mint">#9BE7D2</color>
-    <color name="widget_on_mango">#F2CE8A</color>
-    <color name="widget_on_pink">#F5B8CB</color>
-    <color name="widget_on_red">#F5B5B5</color>
+    <color name="widget_on_ok">#34D399</color>
+    <color name="widget_on_warn">#FBBF24</color>
+    <color name="widget_on_danger">#F87171</color>
 </resources>

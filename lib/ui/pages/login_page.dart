@@ -11,8 +11,6 @@ import '../theme/app_colors.dart';
 import '../widgets/app_widgets.dart';
 import '../widgets/soft_card.dart';
 
-enum _LoginPhase { form, loading, browser, error }
-
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -23,13 +21,14 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _passwordFocus = FocusNode();
+
   bool _remember = true;
   bool _hasSavedCredentials = false;
   bool _obscure = true;
-
-  _LoginPhase _phase = _LoginPhase.form;
+  bool _busy = false;
   String? _errorMessage;
-  WebViewController? _controller;
+  WebViewController? _webController;
 
   @override
   void initState() {
@@ -41,6 +40,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -54,76 +54,91 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
   }
 
-  Future<void> _start() async {
+  Future<void> _submit() async {
+    if (_busy) return;
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
     if (username.isEmpty || password.isEmpty) {
       setState(() {
-        _phase = _LoginPhase.error;
         _errorMessage = 'Isi nomor handphone atau email dan password dulu.';
       });
       return;
     }
 
-    if (_remember) {
-      await CredentialsStore.instance.save(username, password);
-    } else {
-      await CredentialsStore.instance.clear();
-    }
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
 
-    setState(() => _phase = _LoginPhase.loading);
     final ok = await ref
         .read(sessionProvider.notifier)
         .loginWithCredentials(username, password);
 
-    if (!ok && mounted) {
-      setState(() {
-        _phase = _LoginPhase.error;
-        _errorMessage = 'Login gagal. Periksa nomor handphone dan password, '
-            'lalu coba lagi atau masuk lewat browser.';
-      });
+    if (!mounted) return;
+    if (ok) {
+      // Kredensial hanya disimpan setelah server SIAPkerja mengonfirmasi login
+      // berhasil, supaya salah ketik tidak menimpa kredensial yang valid.
+      if (_remember) {
+        await CredentialsStore.instance.save(username, password);
+      } else {
+        await CredentialsStore.instance.clear();
+      }
+      return;
     }
+
+    setState(() {
+      _busy = false;
+      _errorMessage =
+          'Gagal masuk lewat jalur cepat. Periksa nomor/email dan password, atau masuk lewat browser resmi di bawah.';
+    });
   }
 
-  /// Jalur cadangan: buka halaman otorisasi SIAPkerja di WebView.
   Future<void> _startBrowser() async {
-    setState(() => _phase = _LoginPhase.loading);
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
     try {
       final services = await ref.read(appServicesProvider.future);
       final url = await services.auth.startLogin();
       final controller = WebViewController();
-      controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-      controller.setBackgroundColor(Colors.transparent);
-      controller.setNavigationDelegate(
-        NavigationDelegate(
-          onNavigationRequest: (request) {
-            if (isMonevCallbackUrl(request.url)) {
-              _handleCallback(request.url);
-              return NavigationDecision.prevent;
-            }
-            return NavigationDecision.navigate;
-          },
-          onPageFinished: (url) => _autofillIfLoginPage(controller, url),
-        ),
-      );
+      controller
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(Colors.transparent)
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onNavigationRequest: (request) {
+              if (isMonevCallbackUrl(request.url)) {
+                _handleCallback(request.url);
+                return NavigationDecision.prevent;
+              }
+              return NavigationDecision.navigate;
+            },
+            onPageFinished: (loadedUrl) =>
+                _autofillIfLoginPage(controller, loadedUrl),
+          ),
+        );
       await controller.loadRequest(Uri.parse(url));
+      if (!mounted) return;
       setState(() {
-        _controller = controller;
-        _phase = _LoginPhase.browser;
+        _webController = controller;
+        _busy = false;
       });
-    } catch (error) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        _phase = _LoginPhase.error;
+        _busy = false;
         _errorMessage =
-            'Tidak bisa membuka halaman masuk. Periksa koneksi lalu coba lagi.';
+            'Tidak bisa membuka halaman masuk SIAPkerja. Periksa koneksi internet lalu coba lagi.';
       });
     }
   }
 
-  /// Mengisi formulir login resmi secara otomatis memakai kredensial tersimpan.
-  /// Aplikasi tidak mengirim kredensial ke API mana pun, pengiriman tetap
-  /// dilakukan oleh halaman resmi Kemnaker.
-  Future<void> _autofillIfLoginPage(WebViewController controller, String url) async {
+  Future<void> _autofillIfLoginPage(
+    WebViewController controller,
+    String url,
+  ) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.host.endsWith('kemnaker.go.id')) return;
     final username = _usernameController.text.trim();
@@ -165,36 +180,45 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     ''';
     try {
       await controller.runJavaScript(script);
-    } catch (_) {
-      // halaman belum siap, pengguna bisa mengisi manual
-    }
+    } catch (_) {}
   }
 
   Future<void> _handleCallback(String url) async {
-    setState(() => _phase = _LoginPhase.loading);
+    setState(() {
+      _webController = null;
+      _busy = true;
+      _errorMessage = null;
+    });
     final uri = Uri.parse(url);
     final code = uri.queryParameters['code'];
     final state = uri.queryParameters['state'];
     if (code == null || state == null) {
       setState(() {
-        _phase = _LoginPhase.error;
-        _errorMessage = 'Parameter login tidak lengkap.';
+        _busy = false;
+        _errorMessage = 'Parameter login dari SIAPkerja tidak lengkap.';
       });
       return;
     }
     try {
       final ok =
           await ref.read(sessionProvider.notifier).completeLogin(code, state);
-      if (!ok && mounted) {
-        setState(() {
-          _phase = _LoginPhase.error;
-          _errorMessage = 'Token masuk tidak diterima.';
-        });
+      if (!mounted) return;
+      if (ok) {
+        final u = _usernameController.text.trim();
+        final p = _passwordController.text;
+        if (_remember && u.isNotEmpty && p.isNotEmpty) {
+          await CredentialsStore.instance.save(u, p);
+        }
+        return;
       }
-    } catch (error) {
+      setState(() {
+        _busy = false;
+        _errorMessage = 'Token masuk tidak diterima. Silakan coba lagi.';
+      });
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _phase = _LoginPhase.error;
+        _busy = false;
         _errorMessage = 'Gagal menyelesaikan proses masuk.';
       });
     }
@@ -202,243 +226,184 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    switch (_phase) {
-      case _LoginPhase.browser:
-        return _WebViewPane(
-          controller: _controller!,
-          onCancel: () => setState(() => _phase = _LoginPhase.form),
-        );
-      case _LoginPhase.loading:
-        return const _CenteredProgress();
-      case _LoginPhase.error:
-        return _ErrorPane(
-          message: _errorMessage ?? 'Terjadi kesalahan.',
-          onRetry: () => setState(() => _phase = _LoginPhase.form),
-          onUseBrowser: _startBrowser,
-        );
-      case _LoginPhase.form:
-        return _FormPane(
-          usernameController: _usernameController,
-          passwordController: _passwordController,
-          remember: _remember,
-          obscure: _obscure,
-          hasSavedCredentials: _hasSavedCredentials,
-          onRememberChanged: (value) => setState(() => _remember = value),
-          onToggleObscure: () => setState(() => _obscure = !_obscure),
-          onStart: _start,
-        );
+    final web = _webController;
+    if (web != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Masuk SIAPkerja ID'),
+          leading: IconButton(
+            onPressed: () => setState(() => _webController = null),
+            icon: const Icon(Icons.close_rounded),
+            tooltip: 'Batal',
+          ),
+        ),
+        body: WebViewWidget(controller: web),
+      );
     }
-  }
-}
 
-class _FormPane extends StatelessWidget {
-  const _FormPane({
-    required this.usernameController,
-    required this.passwordController,
-    required this.remember,
-    required this.obscure,
-    required this.hasSavedCredentials,
-    required this.onRememberChanged,
-    required this.onToggleObscure,
-    required this.onStart,
-  });
-
-  final TextEditingController usernameController;
-  final TextEditingController passwordController;
-  final bool remember;
-  final bool obscure;
-  final bool hasSavedCredentials;
-  final ValueChanged<bool> onRememberChanged;
-  final VoidCallback onToggleObscure;
-  final VoidCallback onStart;
-
-  @override
-  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final s = context.status;
 
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Icon(
-              Icons.insights_rounded,
-              size: 36,
-              color: scheme.onPrimaryContainer,
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text('MonevKu', style: text.headlineMedium),
-          const SizedBox(height: 8),
-          Text(
-            'Pantau logbook, kehadiran, jatah izin, dan estimasi uang saku magang kamu.',
-            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 22),
-          SoftCard(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
               children: [
-                Text('Akun SIAPkerja', style: text.titleMedium),
-                const SizedBox(height: 4),
-                Text(
-                  hasSavedCredentials
-                      ? 'Kredensial tersimpan di perangkat, kolom sudah terisi otomatis.'
-                      : 'Diisi sekali saja, dipakai untuk mengisi formulir login resmi secara otomatis.',
-                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: AppBrandMark(size: 52),
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: usernameController,
-                  autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Nomor handphone atau email',
-                    prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-                  ),
+                Text('MonevKu', style: text.headlineMedium),
+                const SizedBox(height: 6),
+                Text(
+                  'Pantau logbook harian, kehadiran lintas periode, jatah izin, dan estimasi uang saku MagangHub.',
+                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: passwordController,
-                  obscureText: obscure,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-                    suffixIcon: IconButton(
-                      onPressed: onToggleObscure,
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 20,
-                      ),
+                const SizedBox(height: 22),
+                SoftCard(
+                  padding: const EdgeInsets.all(18),
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Masuk Akun SIAPkerja', style: text.titleMedium),
+                        const SizedBox(height: 4),
+                        Text(
+                          hasSavedHint,
+                          style: text.bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _usernameController,
+                          enabled: !_busy,
+                          autocorrect: false,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.username],
+                          onSubmitted: (_) => _passwordFocus.requestFocus(),
+                          decoration: const InputDecoration(
+                            labelText: 'Nomor handphone atau email',
+                            prefixIcon:
+                                Icon(Icons.person_outline_rounded, size: 20),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _passwordController,
+                          focusNode: _passwordFocus,
+                          enabled: !_busy,
+                          obscureText: _obscure,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          textInputAction: TextInputAction.done,
+                          autofillHints: const [AutofillHints.password],
+                          onSubmitted: (_) => _submit(),
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon:
+                                const Icon(Icons.lock_outline_rounded, size: 20),
+                            suffixIcon: IconButton(
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
+                              tooltip: _obscure
+                                  ? 'Tampilkan password'
+                                  : 'Sembunyikan password',
+                              icon: Icon(
+                                _obscure
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SwitchListTile(
+                          value: _remember,
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() => _remember = value),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Simpan kredensial di perangkat',
+                            style: text.bodyMedium,
+                          ),
+                          subtitle: Text(
+                            'Terenkripsi di Android Keystore untuk pemulihan sesi otomatis; hanya dikirim ke server resmi SIAPkerja Kemnaker.',
+                            style: text.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                SwitchListTile(
-                  value: remember,
-                  onChanged: onRememberChanged,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('Simpan kredensial', style: text.bodyMedium),
-                  subtitle: Text(
-                    'Tersimpan terenkripsi di perangkat ini saja, tidak dikirim ke mana pun.',
-                    style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  SoftCard(
+                    color: s.dangerTint,
+                    borderColor: s.dangerBorder,
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          size: 18,
+                          color: s.danger,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: text.bodySmall?.copyWith(color: s.danger),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onStart,
-              icon: const Icon(Icons.login_rounded, size: 18),
-              label: const Text('Masuk dengan SIAPkerja ID'),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Aplikasi tidak resmi buatan peserta magang. Tidak berafiliasi dengan Kemnaker '
-            'atau MagangHub. Hanya membaca data akun sendiri, dan data hanya tersimpan di perangkat ini.',
-            textAlign: TextAlign.center,
-            style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WebViewPane extends StatelessWidget {
-  const _WebViewPane({required this.controller, required this.onCancel});
-
-  final WebViewController controller;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Masuk SIAPkerja ID'),
-        leading: IconButton(
-          onPressed: onCancel,
-          icon: const Icon(Icons.close_rounded),
-          tooltip: 'Batal',
-        ),
-      ),
-      body: WebViewWidget(controller: controller),
-    );
-  }
-}
-
-class _CenteredProgress extends StatelessWidget {
-  const _CenteredProgress();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(child: CircularProgressIndicator());
-  }
-}
-
-class _ErrorPane extends StatelessWidget {
-  const _ErrorPane({
-    required this.message,
-    required this.onRetry,
-    required this.onUseBrowser,
-  });
-
-  final String message;
-  final VoidCallback onRetry;
-  final VoidCallback onUseBrowser;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-          child: SoftCard(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.info_outline_rounded, size: 32, color: context.status.warning),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppSpacing.xl),
+                ],
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: onRetry,
-                    child: const Text('Kembali'),
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _submit,
+                    icon: _busy
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: scheme.onPrimary,
+                            ),
+                          )
+                        : const Icon(Icons.login_rounded, size: 18),
+                    label: Text(
+                      _busy ? 'Memverifikasi akun...' : 'Masuk dengan SIAPkerja ID',
+                    ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm),
+                const SizedBox(height: 10),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: onUseBrowser,
+                    onPressed: _busy ? null : _startBrowser,
                     icon: const Icon(Icons.public_rounded, size: 18),
-                    label: const Text('Masuk lewat browser'),
+                    label: const Text('Masuk lewat browser resmi'),
                   ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'MonevKu adalah aplikasi tidak resmi buatan peserta magang dan tidak berafiliasi dengan Kemnaker atau MagangHub. Aplikasi ini hanya membaca data akun sendiri.',
+                  textAlign: TextAlign.center,
+                  style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -447,4 +412,8 @@ class _ErrorPane extends StatelessWidget {
       ),
     );
   }
+
+  String get hasSavedHint => _hasSavedCredentials
+      ? 'Kredensial tersimpan di Android Keystore telah diisi otomatis.'
+      : 'Gunakan nomor HP atau email akun SIAPkerja yang terdaftar di MagangHub.';
 }

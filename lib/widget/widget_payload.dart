@@ -20,10 +20,10 @@ class WidgetPayload {
   final String leave;
   final String stipend;
 
-  /// Salah satu dari: approved, pending, rejected, empty, off.
+  /// Salah satu dari: approved, leave, pending, need_action, rejected, absent, empty, off.
   final String state;
 
-  /// Batas 23:59 dalam milidetik. 0 kalau sudah diisi atau hari libur.
+  /// Batas 23:59 WIB dalam milidetik UTC. 0 kalau sudah diisi atau hari libur.
   final int deadlineMillis;
 
   /// Jam pembaruan terakhir, dipakai saat tidak ada hitung mundur.
@@ -52,64 +52,71 @@ class WidgetPayload {
     required DateTime now,
     int? umkManual,
   }) {
-    final today = DateTime(now.year, now.month, now.day);
-    final todayKey = _key(today);
-    final todayLog = logs.where((log) => _key(log.date) == todayKey).firstOrNull;
-    final todayAtt = attendance.where((att) => _key(att.date) == todayKey).firstOrNull;
-    final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
+    final nowWib = toWibWallClock(now);
+    final today = DateTime(nowWib.year, nowWib.month, nowWib.day);
+    final todayKey = calc.dateKey(today);
 
-    final normLog = todayLog?.state.trim().toUpperCase();
-    final normAppr = todayAtt?.approvalStatus?.trim().toUpperCase();
+    final filteredHolidays = holidays
+        .where(
+          (h) => h.appliesTo(
+            provinceCode: profile.provinceCode,
+            regencyCode: profile.regencyCode,
+          ),
+        )
+        .toList(growable: false);
+    final holidayDates = filteredHolidays
+        .map((item) => DateTime(item.date.year, item.date.month, item.date.day))
+        .toSet();
+    final offWeekdays = calc.WorkdayCalendar.parseOffDays(profile.offDays);
 
-    final isNeedAction = normLog == 'REVISION' ||
-        normLog == 'REVISI' ||
-        normLog == 'NEED_ACTION' ||
-        normLog == 'ACTION_REQUIRED' ||
-        normLog == 'PERLU_TINDAKAN' ||
-        normAppr == 'REVISION' ||
-        normAppr == 'REVISI' ||
-        normAppr == 'NEED_ACTION' ||
-        normAppr == 'ACTION_REQUIRED' ||
-        normAppr == 'PERLU_TINDAKAN';
+    final todayLog =
+        _firstOrNull(logs.where((log) => calc.dateKey(log.date) == todayKey));
+    final todayAtt = _firstOrNull(
+      attendance.where((att) => calc.dateKey(att.date) == todayKey),
+    );
 
-    final isRejected = normLog == 'REJECTED' ||
-        normLog == 'DITOLAK' ||
-        normAppr == 'REJECTED' ||
-        normAppr == 'DITOLAK';
+    final isHoliday =
+        home?.isHoliday == true || holidayDates.contains(today);
+    final isOffWeekday = home?.isScheduledOffDay == true ||
+        offWeekdays.contains(today.weekday);
 
-    final isApproved = normLog == 'APPROVED' ||
-        normLog == 'DISETUJUI' ||
-        normAppr == 'APPROVED' ||
-        normAppr == 'DISETUJUI';
+    final presence = calc.CalendarDay.resolvePresence(
+      kind: todayAtt == null ? null : calc.statusToKind(todayAtt.status),
+      approvalStatus: todayAtt?.approvalStatus,
+      logState: todayLog?.state,
+      hasLog: todayLog != null,
+      isHoliday: isHoliday,
+      isWeekend: isOffWeekday,
+      isPast: false,
+    );
 
-    final status = offDay
-        ? 'Hari libur'
-        : (todayLog == null && todayAtt == null)
-            ? 'Belum diisi'
-            : isNeedAction
-                ? 'Perlu tindakan Anda'
-                : isRejected
-                    ? 'Kehadiran ditolak'
-                    : isApproved
-                        ? 'Hadir disetujui'
-                        : 'Menunggu review mentor';
+    final (status, stateKey) = switch (presence) {
+      calc.PresenceStatus.hariLibur => ('Hari libur', 'off'),
+      calc.PresenceStatus.hadirDisetujui => ('Hadir disetujui', 'approved'),
+      calc.PresenceStatus.izinDisetujui => ('Izin disetujui', 'leave'),
+      calc.PresenceStatus.tidakHadir => ('Tidak hadir', 'absent'),
+      calc.PresenceStatus.kehadiranDitolak => ('Kehadiran ditolak', 'rejected'),
+      calc.PresenceStatus.perluTindakanAnda =>
+        ('Perlu tindakan Anda', 'need_action'),
+      calc.PresenceStatus.menungguMentor =>
+        ('Menunggu review mentor', 'pending'),
+      calc.PresenceStatus.belumDiisi => ('Belum diisi', 'empty'),
+    };
 
-    final stateKey = offDay
-        ? 'off'
-        : (todayLog == null && todayAtt == null)
-            ? 'empty'
-            : isNeedAction
-                ? 'need_action'
-                : isRejected
-                    ? 'rejected'
-                    : isApproved
-                        ? 'approved'
-                        : 'pending';
-
-    final midnight = today.add(const Duration(days: 1));
-    final needsCountdown = todayLog == null && !offDay;
-    final countdown =
-        needsCountdown ? 'sisa ${formatCountdown(midnight.difference(now))} sampai 23:59' : '';
+    // Hitung mundur hanya aktif bila hari ini masih kosong (belum diisi) atau
+    // perlu revisi; tidak muncul pada hari libur, izin disetujui, atau hadir.
+    final needsCountdown = presence == calc.PresenceStatus.belumDiisi ||
+        presence == calc.PresenceStatus.perluTindakanAnda;
+    final midnightWib = wibMidnightAfter(nowWib);
+    // Konversi tengah malam WIB (UTC+7) ke epoch UTC agar Android native
+    // menghitung sisa waktu dengan benar di zona waktu WIB/WITA/WIT.
+    final deadlineUtcMillis =
+        DateTime.utc(midnightWib.year, midnightWib.month, midnightWib.day)
+            .subtract(const Duration(hours: 7))
+            .millisecondsSinceEpoch;
+    final countdown = needsCountdown
+        ? 'Sisa ${formatCountdown(midnightWib.difference(nowWib))} sampai 23:59 WIB'
+        : '';
 
     final period = calc.PeriodCalculator.currentPeriod(
       profile.startDate ?? today,
@@ -117,16 +124,20 @@ class WidgetPayload {
       today,
     );
 
-    final attendanceDays = attendance
-        .map((item) => calc.AttendanceDay(
-              date: item.date,
-              kind: calc.statusToKind(item.status),
-              approved: item.approvalStatus?.toUpperCase() == 'APPROVED',
-            ))
-        .toList(growable: false);
-    final leaveUsed = attendanceDays
-        .where((day) => !day.date.isAfter(today) && day.kind == calc.DayKind.leave)
-        .length;
+    final logByDate = {for (final l in logs) calc.dateKey(l.date): l};
+    final attendanceDays = attendance.map((item) {
+      final log = logByDate[calc.dateKey(item.date)];
+      return calc.AttendanceDay(
+        date: item.date,
+        kind: calc.statusToKind(item.status),
+        approved: calc.isApprovedState(item.approvalStatus) ||
+            calc.isApprovedState(log?.state),
+        rejected: calc.isRejectedState(item.approvalStatus) ||
+            calc.isRejectedState(log?.state),
+        needAction: calc.isNeedActionState(item.approvalStatus) ||
+            calc.isNeedActionState(log?.state),
+      );
+    }).toList(growable: false);
 
     final umk = calc.UmkDefaults.resolve(
       manual: umkManual,
@@ -139,25 +150,28 @@ class WidgetPayload {
       periodStart: period.$1,
       periodEnd: period.$2,
       today: today,
-      offWeekdays: calc.WorkdayCalendar.parseOffDays(profile.offDays),
-      holidays: holidays.map((item) => item.date).toSet(),
+      offWeekdays: offWeekdays,
+      holidays: holidayDates,
       attendance: attendanceDays,
     );
-    // Tanpa acuan upah, angka nol akan menyesatkan, jadi widget meminta diatur.
+
+    final leaveUsed = breakdown.paidLeaveDays +
+        breakdown.pendingPaidLeaveDays +
+        breakdown.unpaidLeaveDays;
     final stipend = umk == null ? 'Atur UMK' : formatRupiah(breakdown.realized);
 
     return WidgetPayload(
       status: status,
       countdown: countdown,
-      leave: '${leaveUsed < 0 ? 0 : leaveUsed} dari ${calc.paidLeaveQuotaPerPeriod}',
+      leave: '$leaveUsed dari ${calc.paidLeaveQuotaPerPeriod}',
       stipend: stipend,
       state: stateKey,
-      deadlineMillis: needsCountdown ? midnight.millisecondsSinceEpoch : 0,
-      updated: formatTime(now),
-      dateLabel: formatDate(now),
+      deadlineMillis: needsCountdown ? deadlineUtcMillis : 0,
+      updated: '${formatTime(nowWib)} WIB',
+      dateLabel: formatShortDate(today),
     );
   }
 
-  static String _key(DateTime date) =>
-      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  static T? _firstOrNull<T>(Iterable<T> items) =>
+      items.isEmpty ? null : items.first;
 }

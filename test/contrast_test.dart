@@ -14,8 +14,9 @@ double contrastRatio(Color a, Color b) {
 }
 
 double _relativeLuminance(Color color) {
-  double channel(double value) =>
-      value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4).toDouble();
+  double channel(double value) => value <= 0.03928
+      ? value / 12.92
+      : pow((value + 0.055) / 1.055, 2.4).toDouble();
   return 0.2126 * channel(color.r) +
       0.7152 * channel(color.g) +
       0.0722 * channel(color.b);
@@ -23,30 +24,30 @@ double _relativeLuminance(Color color) {
 
 void main() {
   const minimumNormalText = 4.5;
-  const minimumLargeText = 3.0;
 
-  group('kontras mode terang', () {
-    const pastel = PastelPalette.light;
-    const status = StatusPalette.light;
+  group('kontras Harbor Metric Slate mode terang', () {
+    const s = StatusPalette.light;
 
-    final pairs = <String, (Color, Color, double)>{
-      'teks utama di latar': (AppColors.textPrimaryLight, AppColors.bgLight, minimumNormalText),
-      'teks utama di kartu': (AppColors.textPrimaryLight, AppColors.surfaceLight, minimumNormalText),
-      'teks sekunder di latar':
-          (AppColors.textSecondaryLight, AppColors.bgLight, minimumNormalText),
-      'teks di kartu mint': (pastel.onMint, pastel.mint, minimumNormalText),
-      'teks di kartu mango': (pastel.onMango, pastel.mango, minimumNormalText),
-      'teks di kartu lilac': (pastel.onLilac, pastel.lilac, minimumNormalText),
-      'teks di kartu pink': (pastel.onPink, pastel.pink, minimumNormalText),
-      'teks di kartu merah pastel':
-          (pastel.onSoftDanger, pastel.softDanger, minimumNormalText),
-      'teks di kartu netral': (pastel.onNeutral, pastel.neutral, minimumNormalText),
-      'teks di gradasi awal (besar)': (pastel.onHero, pastel.heroFrom, minimumLargeText),
-      'teks di gradasi akhir (besar)': (pastel.onHero, pastel.heroTo, minimumLargeText),
-      'tombol utama': (Colors.white, AppColors.actionLight, minimumNormalText),
-      'status hijau di kartu': (status.success, pastel.mint, minimumNormalText),
-      'status kuning di kartu': (status.warning, pastel.mango, minimumNormalText),
-      'status merah di kartu': (status.danger, pastel.softDanger, minimumNormalText),
+    final pairs = <String, (Color, Color)>{
+      'teks utama di latar': (AppColors.textPrimaryLight, AppColors.bgLight),
+      'teks utama di kartu': (AppColors.textPrimaryLight, AppColors.surfaceLight),
+      'teks sekunder di latar': (AppColors.textSecondaryLight, AppColors.bgLight),
+      'teks sekunder di kartu':
+          (AppColors.textSecondaryLight, AppColors.surfaceLight),
+      'tombol utama': (Colors.white, AppColors.actionLight),
+      'teks container primer':
+          (AppColors.onActionContainerLight, AppColors.actionContainerLight),
+      'aksen di kartu putih': (AppColors.actionLight, AppColors.surfaceLight),
+      'status sukses di tint': (s.success, s.successTint),
+      'status sukses di kartu': (s.success, AppColors.surfaceLight),
+      'status warning di tint': (s.warning, s.warningTint),
+      'status warning di kartu': (s.warning, AppColors.surfaceLight),
+      'status bahaya di tint': (s.danger, s.dangerTint),
+      'status bahaya di kartu': (s.danger, AppColors.surfaceLight),
+      'status info di tint': (s.info, s.infoTint),
+      'status info di kartu': (s.info, AppColors.surfaceLight),
+      'status netral di tint': (s.neutral, s.neutralTint),
+      'status netral di kartu': (s.neutral, AppColors.surfaceLight),
     };
 
     pairs.forEach((name, pair) {
@@ -54,34 +55,36 @@ void main() {
         final ratio = contrastRatio(pair.$1, pair.$2);
         expect(
           ratio,
-          greaterThanOrEqualTo(pair.$3),
-          reason: '$name hanya $ratio, minimal ${pair.$3}',
+          greaterThanOrEqualTo(minimumNormalText),
+          reason: '$name hanya ${ratio.toStringAsFixed(2)}, minimal $minimumNormalText',
         );
       });
     });
   });
 
-  group('kontras mode gelap', () {
-    const pastel = PastelPalette.dark;
-    const status = StatusPalette.dark;
+  group('kontras Harbor Metric Slate mode gelap', () {
+    const s = StatusPalette.dark;
 
-    final pairs = <String, (Color, Color, double)>{
-      'teks utama di latar': (AppColors.textPrimaryDark, AppColors.bgDark, minimumNormalText),
-      'teks utama di kartu': (AppColors.textPrimaryDark, AppColors.surfaceDark, minimumNormalText),
-      'teks sekunder di latar':
-          (AppColors.textSecondaryDark, AppColors.bgDark, minimumNormalText),
-      'teks di kartu mint': (pastel.onMint, pastel.mint, minimumNormalText),
-      'teks di kartu mango': (pastel.onMango, pastel.mango, minimumNormalText),
-      'teks di kartu lilac': (pastel.onLilac, pastel.lilac, minimumNormalText),
-      'teks di kartu pink': (pastel.onPink, pastel.pink, minimumNormalText),
-      'teks di kartu merah pastel':
-          (pastel.onSoftDanger, pastel.softDanger, minimumNormalText),
-      'teks di kartu netral': (pastel.onNeutral, pastel.neutral, minimumNormalText),
-      'teks di gradasi awal (besar)': (pastel.onHero, pastel.heroFrom, minimumLargeText),
-      'teks di gradasi akhir (besar)': (pastel.onHero, pastel.heroTo, minimumLargeText),
-      'status hijau di kartu': (status.success, pastel.mint, minimumNormalText),
-      'status kuning di kartu': (status.warning, pastel.mango, minimumNormalText),
-      'status merah di kartu': (status.danger, pastel.softDanger, minimumNormalText),
+    final pairs = <String, (Color, Color)>{
+      'teks utama di latar': (AppColors.textPrimaryDark, AppColors.bgDark),
+      'teks utama di kartu': (AppColors.textPrimaryDark, AppColors.surfaceDark),
+      'teks sekunder di latar': (AppColors.textSecondaryDark, AppColors.bgDark),
+      'teks sekunder di kartu':
+          (AppColors.textSecondaryDark, AppColors.surfaceDark),
+      'tombol utama': (AppColors.onActionDark, AppColors.actionDark),
+      'teks container primer':
+          (AppColors.onActionContainerDark, AppColors.actionContainerDark),
+      'aksen di kartu gelap': (AppColors.actionDark, AppColors.surfaceDark),
+      'status sukses di tint': (s.success, s.successTint),
+      'status sukses di kartu': (s.success, AppColors.surfaceDark),
+      'status warning di tint': (s.warning, s.warningTint),
+      'status warning di kartu': (s.warning, AppColors.surfaceDark),
+      'status bahaya di tint': (s.danger, s.dangerTint),
+      'status bahaya di kartu': (s.danger, AppColors.surfaceDark),
+      'status info di tint': (s.info, s.infoTint),
+      'status info di kartu': (s.info, AppColors.surfaceDark),
+      'status netral di tint': (s.neutral, s.neutralTint),
+      'status netral di kartu': (s.neutral, AppColors.surfaceDark),
     };
 
     pairs.forEach((name, pair) {
@@ -89,8 +92,8 @@ void main() {
         final ratio = contrastRatio(pair.$1, pair.$2);
         expect(
           ratio,
-          greaterThanOrEqualTo(pair.$3),
-          reason: '$name hanya $ratio, minimal ${pair.$3}',
+          greaterThanOrEqualTo(minimumNormalText),
+          reason: '$name hanya ${ratio.toStringAsFixed(2)}, minimal $minimumNormalText',
         );
       });
     });

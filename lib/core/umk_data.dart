@@ -69,14 +69,26 @@ const provinceMinimumWages = <String, UmkArea>{
 };
 
 /// Kata kunci nama wilayah, dipakai kalau kode wilayah tidak tersedia dari API.
+/// Urutan penting: frasa yang lebih spesifik (mis. "tangerang selatan",
+/// "kabupaten bekasi", "kabupaten bogor") wajib mendahului kata pendeknya.
 const areaNameKeywords = <String, String>{
-  'jakarta': '31',
-  'bogor': '3271',
+  'tangerang selatan': '3674',
+  'kabupaten tangerang': '36',
+  'kab. tangerang': '36',
+  'kota tangerang': '3671',
+  'tangerang': '3671',
+  'kabupaten bekasi': '3216',
+  'kab. bekasi': '3216',
+  'kota bekasi': '3275',
   'bekasi': '3275',
+  'kabupaten bogor': '32',
+  'kab. bogor': '32',
+  'kota bogor': '3271',
+  'bogor': '3271',
+  'jakarta': '31',
   'depok': '3276',
   'karawang': '3215',
   'cilegon': '3672',
-  'tangerang': '3671',
   'batam': '2171',
   'surabaya': '3578',
   'bandung': '32',

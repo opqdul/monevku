@@ -4,9 +4,9 @@ import 'package:monevku/core/calc.dart';
 import 'package:monevku/ui/theme/app_colors.dart';
 import 'package:monevku/ui/theme/app_theme.dart';
 
-/// Memastikan warna asli yang dipakai kalender, bukan hanya keputusan nadanya.
+/// Memastikan warna semantik 8 status kehadiran resmi di mode terang & gelap.
 void main() {
-  Future<({Color? background, Color foreground}) Function(CalendarTone)> pumpPalette(
+  Future<PresenceVisual Function(PresenceStatus)> pumpVisual(
     WidgetTester tester,
     ThemeData theme,
   ) async {
@@ -22,35 +22,41 @@ void main() {
         ),
       ),
     );
-    return (tone) => captured.calendarColors(tone);
+    return (status) => captured.presenceVisual(status);
   }
 
-  testWidgets('mode terang memakai palet pastel yang benar', (tester) async {
-    final colors = await pumpPalette(tester, AppTheme.light);
-    const pastel = PastelPalette.light;
+  testWidgets('mode terang memakai warna status Harbor Metric Slate yang tepat',
+      (tester) async {
+    final visual = await pumpVisual(tester, AppTheme.light);
+    const s = StatusPalette.light;
 
-    expect(colors(CalendarTone.approved).background, pastel.mint);
-    expect(colors(CalendarTone.pending).background, pastel.mango);
-    expect(colors(CalendarTone.leave).background, pastel.pink);
-    expect(colors(CalendarTone.missed).background, pastel.softDanger);
-    expect(colors(CalendarTone.off).background, pastel.neutral);
-    expect(colors(CalendarTone.upcoming).background, isNull);
+    expect(visual(PresenceStatus.hadirDisetujui).accent, s.success);
+    expect(visual(PresenceStatus.izinDisetujui).accent, s.success);
+    expect(visual(PresenceStatus.menungguMentor).accent, s.info);
+    expect(visual(PresenceStatus.perluTindakanAnda).accent, s.warning);
+    expect(visual(PresenceStatus.tidakHadir).accent, s.danger);
+    expect(visual(PresenceStatus.kehadiranDitolak).accent, s.danger);
+    expect(visual(PresenceStatus.hariLibur).background, s.neutralTint);
+    expect(visual(PresenceStatus.belumDiisi).background, isNull);
   });
 
-  testWidgets('menunggu review tidak memakai warna hijau', (tester) async {
-    final colors = await pumpPalette(tester, AppTheme.light);
-    final pending = colors(CalendarTone.pending);
-    final approved = colors(CalendarTone.approved);
+  testWidgets('menunggu mentor tidak pernah memakai warna hijau disetujui',
+      (tester) async {
+    final visual = await pumpVisual(tester, AppTheme.light);
+    final pending = visual(PresenceStatus.menungguMentor);
+    final approved = visual(PresenceStatus.hadirDisetujui);
     expect(pending.background, isNot(approved.background));
     expect(pending.foreground, isNot(approved.foreground));
   });
 
-  testWidgets('mode gelap memakai palet pastel gelap', (tester) async {
-    final colors = await pumpPalette(tester, AppTheme.dark);
-    const pastel = PastelPalette.dark;
+  testWidgets('mode gelap memakai palet status gelap yang tepat', (tester) async {
+    final visual = await pumpVisual(tester, AppTheme.dark);
+    const s = StatusPalette.dark;
 
-    expect(colors(CalendarTone.approved).background, pastel.mint);
-    expect(colors(CalendarTone.pending).background, pastel.mango);
-    expect(colors(CalendarTone.missed).background, pastel.softDanger);
+    expect(visual(PresenceStatus.hadirDisetujui).accent, s.success);
+    expect(visual(PresenceStatus.izinDisetujui).accent, s.success);
+    expect(visual(PresenceStatus.menungguMentor).accent, s.info);
+    expect(visual(PresenceStatus.perluTindakanAnda).accent, s.warning);
+    expect(visual(PresenceStatus.kehadiranDitolak).accent, s.danger);
   });
 }

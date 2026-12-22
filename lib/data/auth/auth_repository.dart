@@ -16,11 +16,7 @@ class AuthRepository {
   Future<bool> loginWithCredentials(String username, String password) async {
     final ok = await _api.loginWithCredentials(username, password);
     if (ok) {
-      // Login manual berarti pengguna hadir, jadi status keluar sengaja dilepas
-      // dan hitungan gagal auto login dimulai dari nol lagi.
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(signedOutIntentionalKey, false);
-      await prefs.setInt(autoLoginFailuresKey, 0);
+      await _markSignedIn();
     }
     return ok;
   }
@@ -73,7 +69,11 @@ class AuthRepository {
 
   Future<bool> completeLogin(String code, String state) async {
     final token = await _api.exchangeCode(code, state);
-    return token != null;
+    if (token != null) {
+      await _markSignedIn();
+      return true;
+    }
+    return false;
   }
 
   Future<bool> restoreSession() async {
@@ -84,9 +84,8 @@ class AuthRepository {
     }
   }
 
-  /// Keluar sepenuhnya: sesi API dihapus, cookie WebView dibersihkan supaya akun
-  /// SIAPkerja tidak langsung masuk otomatis saat orang lain mau memakai aplikasi.
-  /// Kredensial tersimpan juga dihapus.
+  /// Keluar sepenuhnya: sesi API & SSO dihapus, cookie WebView dibersihkan,
+  /// dan kredensial tersimpan ikut dihapus.
   Future<void> logout() async {
     await _markSignedOut();
     await _api.logout();
@@ -96,12 +95,18 @@ class AuthRepository {
   }
 
   /// Keluar tanpa menghapus kredensial tersimpan, berguna untuk ganti akun.
-  /// Tetap membersihkan sesi WebView.
+  /// Tetap membersihkan sesi API, SSO, dan WebView.
   Future<void> logoutKeepCredentials() async {
     await _markSignedOut();
     await _api.logout();
     await WebViewCookieManager().clearCookies();
     await ReadStore.instance.clear();
+  }
+
+  Future<void> _markSignedIn() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(signedOutIntentionalKey, false);
+    await prefs.setInt(autoLoginFailuresKey, 0);
   }
 
   Future<void> _markSignedOut() async {

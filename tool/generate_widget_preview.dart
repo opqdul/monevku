@@ -7,14 +7,14 @@ import 'package:image/image.dart' as img;
 const int _width = 720;
 const int _height = 360;
 
-// Warna mengikuti permukaan Material You versi terang.
-final _surface = img.ColorRgba8(243, 240, 247, 255);
-final _chip = img.ColorRgba8(229, 224, 236, 255);
-final _onSurface = img.ColorRgba8(27, 27, 31, 255);
-final _muted = img.ColorRgba8(90, 90, 102, 255);
-final _status = img.ColorRgba8(140, 47, 82, 255);
-final _accent = img.ColorRgba8(223, 224, 255, 255);
-final _onAccent = img.ColorRgba8(42, 44, 102, 255);
+// Warna mengikuti palet Harbor Metric Slate versi terang.
+final _surface = img.ColorRgba8(242, 245, 248, 255);
+final _chip = img.ColorRgba8(230, 237, 242, 255);
+final _onSurface = img.ColorRgba8(16, 32, 39, 255);
+final _muted = img.ColorRgba8(75, 97, 110, 255);
+final _status = img.ColorRgba8(138, 75, 0, 255);
+final _accent = img.ColorRgba8(220, 240, 244, 255);
+final _onAccent = img.ColorRgba8(8, 73, 85, 255);
 
 void main() {
   final canvas = img.Image(width: _width, height: _height, numChannels: 4);

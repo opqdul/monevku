@@ -1,330 +1,117 @@
 import 'package:flutter/material.dart';
 
-import '../../core/calc.dart' show CalendarTone, PresenceStatus;
+import '../../core/calc.dart' show PresenceStatus;
 
-/// Palet pastel cerah.
+/// Palet **Harbor Metric Slate** untuk MonevKu.
 ///
-/// Aturan: pastel hanya untuk latar. Teks di atas pastel selalu versi gelap dari
-/// hue yang sama, bukan hitam pekat, supaya harmonis dan tetap kontras.
+/// Permukaan netral dingin dengan satu aksen merek teal-slate terpadu.
+/// Warna semantik (hijau, kuning-amber, merah, biru) hanya dipakai di dalam
+/// lencana status dan indikator kepatuhan — seluruh pasangan teks diuji >= 4.5:1
+/// WCAG AA pada mode terang maupun gelap.
 class AppColors {
   const AppColors._();
 
-  // Mode terang
-  static const bgLight = Color(0xFFFFF9F6);
+  // Mode terang (chalk-slate)
+  static const bgLight = Color(0xFFF2F5F8);
   static const surfaceLight = Color(0xFFFFFFFF);
-  static const surfaceMutedLight = Color(0xFFF3EDEA);
-  static const outlineLight = Color(0xFFEFE6E1);
-  static const textPrimaryLight = Color(0xFF1F1B18);
-  static const textSecondaryLight = Color(0xFF6B6470);
+  static const surfaceMutedLight = Color(0xFFE6EDF2);
+  static const outlineLight = Color(0xFFDCE4EC);
+  static const outlineSubtleLight = Color(0xFFE7EEF4);
+  static const textPrimaryLight = Color(0xFF102027);
+  static const textSecondaryLight = Color(0xFF4B616E);
 
-  // Mode gelap
-  static const bgDark = Color(0xFF12100F);
-  static const surfaceDark = Color(0xFF1C1917);
-  static const surfaceMutedDark = Color(0xFF26221F);
-  static const outlineDark = Color(0xFF332E2A);
-  static const textPrimaryDark = Color(0xFFF3EFEC);
-  static const textSecondaryDark = Color(0xFFA8A0A8);
+  // Mode gelap (matte graphite)
+  static const bgDark = Color(0xFF0F1318);
+  static const surfaceDark = Color(0xFF171D24);
+  static const surfaceMutedDark = Color(0xFF1F2731);
+  static const outlineDark = Color(0xFF253240);
+  static const outlineSubtleDark = Color(0xFF1E2833);
+  static const textPrimaryDark = Color(0xFFEDF2F7);
+  static const textSecondaryDark = Color(0xFF8FA1B5);
 
-  // Aksi
-  static const actionLight = Color(0xFF4F46E5);
-  static const actionDark = Color(0xFFA5B4FC);
+  // Aksen merek terpadu: Harbor Teal-Blue
+  static const actionLight = Color(0xFF0B6E7F);
+  static const actionContainerLight = Color(0xFFDCF0F4);
+  static const onActionContainerLight = Color(0xFF084955);
+
+  static const actionDark = Color(0xFF59C3D6);
+  static const onActionDark = Color(0xFF05252C);
+  static const actionContainerDark = Color(0xFF133942);
+  static const onActionContainerDark = Color(0xFFB9EEF7);
 }
 
-/// Warna blok pastel untuk tiap fungsi, dipakai konsisten di semua layar.
-@immutable
-class PastelPalette extends ThemeExtension<PastelPalette> {
-  const PastelPalette({
-    required this.heroFrom,
-    required this.heroTo,
-    required this.onHero,
-    required this.mint,
-    required this.onMint,
-    required this.mango,
-    required this.onMango,
-    required this.lilac,
-    required this.onLilac,
-    required this.pink,
-    required this.onPink,
-    required this.softDanger,
-    required this.onSoftDanger,
-    required this.neutral,
-    required this.onNeutral,
-  });
-
-  final Color heroFrom;
-  final Color heroTo;
-  final Color onHero;
-  final Color mint;
-  final Color onMint;
-  final Color mango;
-  final Color onMango;
-  final Color lilac;
-  final Color onLilac;
-  final Color pink;
-  final Color onPink;
-  final Color softDanger;
-  final Color onSoftDanger;
-  final Color neutral;
-  final Color onNeutral;
-
-  static const light = PastelPalette(
-    heroFrom: Color(0xFFFFE8F0),
-    heroTo: Color(0xFFE6F7FF),
-    onHero: Color(0xFF3A2A3F),
-    mint: Color(0xFFDFF7F1),
-    onMint: Color(0xFF0F5C4C),
-    mango: Color(0xFFFFF1D8),
-    onMango: Color(0xFF8A5A12),
-    lilac: Color(0xFFE9E5FF),
-    onLilac: Color(0xFF3B2E8C),
-    pink: Color(0xFFFFE4EC),
-    onPink: Color(0xFF8C2F52),
-    softDanger: Color(0xFFFFE3E3),
-    onSoftDanger: Color(0xFF8C2F2F),
-    neutral: Color(0xFFF3EDEA),
-    onNeutral: Color(0xFF6B6470),
-  );
-
-  static const dark = PastelPalette(
-    heroFrom: Color(0xFF3A2333),
-    heroTo: Color(0xFF1E2C42),
-    onHero: Color(0xFFF6E9F0),
-    mint: Color(0xFF123A34),
-    onMint: Color(0xFF9BE7D2),
-    mango: Color(0xFF3A2C12),
-    onMango: Color(0xFFF2CE8A),
-    lilac: Color(0xFF241F45),
-    onLilac: Color(0xFFC4BCF5),
-    pink: Color(0xFF3A1B28),
-    onPink: Color(0xFFF5B8CB),
-    softDanger: Color(0xFF3A1A1A),
-    onSoftDanger: Color(0xFFF5B5B5),
-    neutral: Color(0xFF26221F),
-    onNeutral: Color(0xFFA8A0A8),
-  );
-
-  @override
-  PastelPalette copyWith({
-    Color? heroFrom,
-    Color? heroTo,
-    Color? onHero,
-    Color? mint,
-    Color? onMint,
-    Color? mango,
-    Color? onMango,
-    Color? lilac,
-    Color? onLilac,
-    Color? pink,
-    Color? onPink,
-    Color? softDanger,
-    Color? onSoftDanger,
-    Color? neutral,
-    Color? onNeutral,
-  }) {
-    return PastelPalette(
-      heroFrom: heroFrom ?? this.heroFrom,
-      heroTo: heroTo ?? this.heroTo,
-      onHero: onHero ?? this.onHero,
-      mint: mint ?? this.mint,
-      onMint: onMint ?? this.onMint,
-      mango: mango ?? this.mango,
-      onMango: onMango ?? this.onMango,
-      lilac: lilac ?? this.lilac,
-      onLilac: onLilac ?? this.onLilac,
-      pink: pink ?? this.pink,
-      onPink: onPink ?? this.onPink,
-      softDanger: softDanger ?? this.softDanger,
-      onSoftDanger: onSoftDanger ?? this.onSoftDanger,
-      neutral: neutral ?? this.neutral,
-      onNeutral: onNeutral ?? this.onNeutral,
-    );
-  }
-
-  @override
-  PastelPalette lerp(covariant PastelPalette? other, double t) {
-    if (other == null) return this;
-    return PastelPalette(
-      heroFrom: Color.lerp(heroFrom, other.heroFrom, t)!,
-      heroTo: Color.lerp(heroTo, other.heroTo, t)!,
-      onHero: Color.lerp(onHero, other.onHero, t)!,
-      mint: Color.lerp(mint, other.mint, t)!,
-      onMint: Color.lerp(onMint, other.onMint, t)!,
-      mango: Color.lerp(mango, other.mango, t)!,
-      onMango: Color.lerp(onMango, other.onMango, t)!,
-      lilac: Color.lerp(lilac, other.lilac, t)!,
-      onLilac: Color.lerp(onLilac, other.onLilac, t)!,
-      pink: Color.lerp(pink, other.pink, t)!,
-      onPink: Color.lerp(onPink, other.onPink, t)!,
-      softDanger: Color.lerp(softDanger, other.softDanger, t)!,
-      onSoftDanger: Color.lerp(onSoftDanger, other.onSoftDanger, t)!,
-      neutral: Color.lerp(neutral, other.neutral, t)!,
-      onNeutral: Color.lerp(onNeutral, other.onNeutral, t)!,
-    );
-  }
-}
-
-extension PastelPaletteX on BuildContext {
-  PastelPalette get pastel => Theme.of(this).extension<PastelPalette>()!;
-
-  /// Warna lingkaran tanggal di kalender riwayat.
-  ///
-  /// Hijau hanya untuk kehadiran yang sudah disetujui mentor. Kehadiran yang
-  /// masih menunggu review memakai kuning, dan yang ditolak memakai merah.
-  ({Color? background, Color foreground}) calendarColors(CalendarTone tone) {
-    final palette = pastel;
-    final scheme = Theme.of(this).colorScheme;
-    return switch (tone) {
-      CalendarTone.approved => (background: palette.mint, foreground: palette.onMint),
-      CalendarTone.pending => (background: palette.mango, foreground: palette.onMango),
-      CalendarTone.leave => (background: palette.pink, foreground: palette.onPink),
-      CalendarTone.missed => (
-          background: palette.softDanger,
-          foreground: palette.onSoftDanger
-        ),
-      CalendarTone.rejected => (
-          background: palette.softDanger,
-          foreground: palette.onSoftDanger
-        ),
-      CalendarTone.needAction => (
-          background: palette.mango,
-          foreground: palette.onMango
-        ),
-      CalendarTone.off => (background: palette.neutral, foreground: palette.onNeutral),
-      CalendarTone.upcoming => (
-          background: null,
-          foreground: scheme.onSurfaceVariant
-        ),
-    };
-  }
-
-  /// Visual lengkap (warna, ikon, simbol) untuk 8 status kehadiran MagangHub.
-  ({Color? background, Color foreground, Color accent, IconData icon, String symbol, String label})
-      presenceVisual(PresenceStatus status) {
-    final palette = pastel;
-    final scheme = Theme.of(this).colorScheme;
-    final isDark = Theme.of(this).brightness == Brightness.dark;
-
-    final greenAccent = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
-    final pinkAccent = isDark ? const Color(0xFFF472B6) : const Color(0xFFDB2777);
-    final redAccent = isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626);
-    final orangeAccent = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
-    final blueAccent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-    final slateAccent = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final darkSquareAccent = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B);
-
-    return switch (status) {
-      PresenceStatus.hadirDisetujui => (
-          background: palette.mint,
-          foreground: palette.onMint,
-          accent: greenAccent,
-          icon: Icons.check_rounded,
-          symbol: '✔',
-          label: status.label,
-        ),
-      PresenceStatus.izinDisetujui => (
-          background: palette.pink,
-          foreground: palette.onPink,
-          accent: pinkAccent,
-          icon: Icons.remove_rounded,
-          symbol: '—',
-          label: status.label,
-        ),
-      PresenceStatus.tidakHadir => (
-          background: palette.softDanger,
-          foreground: palette.onSoftDanger,
-          accent: redAccent,
-          icon: Icons.circle,
-          symbol: '●',
-          label: status.label,
-        ),
-      PresenceStatus.kehadiranDitolak => (
-          background: palette.softDanger,
-          foreground: palette.onSoftDanger,
-          accent: redAccent,
-          icon: Icons.close_rounded,
-          symbol: '✖',
-          label: status.label,
-        ),
-      PresenceStatus.perluTindakanAnda => (
-          background: palette.mango,
-          foreground: palette.onMango,
-          accent: orangeAccent,
-          icon: Icons.change_history_rounded,
-          symbol: '▲',
-          label: status.label,
-        ),
-      PresenceStatus.menungguMentor => (
-          background: palette.lilac,
-          foreground: palette.onLilac,
-          accent: blueAccent,
-          icon: Icons.diamond_rounded,
-          symbol: '◆',
-          label: status.label,
-        ),
-      PresenceStatus.belumDiisi => (
-          background: null,
-          foreground: scheme.onSurfaceVariant,
-          accent: slateAccent,
-          icon: Icons.radio_button_unchecked_rounded,
-          symbol: '○',
-          label: status.label,
-        ),
-      PresenceStatus.hariLibur => (
-          background: palette.neutral,
-          foreground: palette.onNeutral,
-          accent: darkSquareAccent,
-          icon: Icons.square_rounded,
-          symbol: '■',
-          label: status.label,
-        ),
-    };
-  }
-}
-
-/// Warna status. Selalu berupa teks berwarna di atas latar netral atau pastel muda,
-/// memakai hue yang sama dengan palet pastel supaya konsisten.
+/// Warna status semantik terkarantina. Semua pasangan foreground di atas
+/// `surface` maupun `*Tint` memenuhi kontras WCAG AA (>= 4.5:1).
 @immutable
 class StatusPalette extends ThemeExtension<StatusPalette> {
   const StatusPalette({
     required this.success,
     required this.warning,
     required this.danger,
+    required this.info,
     required this.neutral,
     required this.successTint,
     required this.warningTint,
     required this.dangerTint,
+    required this.infoTint,
     required this.neutralTint,
+    required this.successBorder,
+    required this.warningBorder,
+    required this.dangerBorder,
+    required this.infoBorder,
+    required this.neutralBorder,
   });
 
   final Color success;
   final Color warning;
   final Color danger;
+  final Color info;
   final Color neutral;
   final Color successTint;
   final Color warningTint;
   final Color dangerTint;
+  final Color infoTint;
   final Color neutralTint;
+  final Color successBorder;
+  final Color warningBorder;
+  final Color dangerBorder;
+  final Color infoBorder;
+  final Color neutralBorder;
 
   static const light = StatusPalette(
-    success: Color(0xFF0F5C4C),
-    warning: Color(0xFF8A5A12),
-    danger: Color(0xFF8C2F2F),
-    neutral: Color(0xFF6B6470),
-    successTint: Color(0xFFDFF7F1),
-    warningTint: Color(0xFFFFF1D8),
-    dangerTint: Color(0xFFFFE3E3),
-    neutralTint: Color(0xFFF3EDEA),
+    success: Color(0xFF0E6245),
+    warning: Color(0xFF8A4B00),
+    danger: Color(0xFFB42318),
+    info: Color(0xFF15538A),
+    neutral: Color(0xFF4A5E6A),
+    successTint: Color(0xFFE2F5EC),
+    warningTint: Color(0xFFFEF3C7),
+    dangerTint: Color(0xFFFEE4E2),
+    infoTint: Color(0xFFE4F0FB),
+    neutralTint: Color(0xFFE9EFF4),
+    successBorder: Color(0xFFB8E3CF),
+    warningBorder: Color(0xFFF3D58D),
+    dangerBorder: Color(0xFFF7BEB9),
+    infoBorder: Color(0xFFBFD9F5),
+    neutralBorder: Color(0xFFD4DEE6),
   );
 
   static const dark = StatusPalette(
-    success: Color(0xFF9BE7D2),
-    warning: Color(0xFFF2CE8A),
-    danger: Color(0xFFF5B5B5),
-    neutral: Color(0xFFA8A0A8),
-    successTint: Color(0xFF123A34),
-    warningTint: Color(0xFF3A2C12),
-    dangerTint: Color(0xFF3A1A1A),
-    neutralTint: Color(0xFF26221F),
+    success: Color(0xFF4ADE9B),
+    warning: Color(0xFFFBBF24),
+    danger: Color(0xFFF87171),
+    info: Color(0xFF7CC4FA),
+    neutral: Color(0xFF94A6B8),
+    successTint: Color(0xFF112E24),
+    warningTint: Color(0xFF2D2311),
+    dangerTint: Color(0xFF34181A),
+    infoTint: Color(0xFF142638),
+    neutralTint: Color(0xFF202933),
+    successBorder: Color(0xFF1E4D3C),
+    warningBorder: Color(0xFF4F3C1A),
+    dangerBorder: Color(0xFF5A2529),
+    infoBorder: Color(0xFF23415E),
+    neutralBorder: Color(0xFF2E3B4A),
   );
 
   @override
@@ -332,21 +119,35 @@ class StatusPalette extends ThemeExtension<StatusPalette> {
     Color? success,
     Color? warning,
     Color? danger,
+    Color? info,
     Color? neutral,
     Color? successTint,
     Color? warningTint,
     Color? dangerTint,
+    Color? infoTint,
     Color? neutralTint,
+    Color? successBorder,
+    Color? warningBorder,
+    Color? dangerBorder,
+    Color? infoBorder,
+    Color? neutralBorder,
   }) {
     return StatusPalette(
       success: success ?? this.success,
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
+      info: info ?? this.info,
       neutral: neutral ?? this.neutral,
       successTint: successTint ?? this.successTint,
       warningTint: warningTint ?? this.warningTint,
       dangerTint: dangerTint ?? this.dangerTint,
+      infoTint: infoTint ?? this.infoTint,
       neutralTint: neutralTint ?? this.neutralTint,
+      successBorder: successBorder ?? this.successBorder,
+      warningBorder: warningBorder ?? this.warningBorder,
+      dangerBorder: dangerBorder ?? this.dangerBorder,
+      infoBorder: infoBorder ?? this.infoBorder,
+      neutralBorder: neutralBorder ?? this.neutralBorder,
     );
   }
 
@@ -357,15 +158,114 @@ class StatusPalette extends ThemeExtension<StatusPalette> {
       success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
+      info: Color.lerp(info, other.info, t)!,
       neutral: Color.lerp(neutral, other.neutral, t)!,
       successTint: Color.lerp(successTint, other.successTint, t)!,
       warningTint: Color.lerp(warningTint, other.warningTint, t)!,
       dangerTint: Color.lerp(dangerTint, other.dangerTint, t)!,
+      infoTint: Color.lerp(infoTint, other.infoTint, t)!,
       neutralTint: Color.lerp(neutralTint, other.neutralTint, t)!,
+      successBorder: Color.lerp(successBorder, other.successBorder, t)!,
+      warningBorder: Color.lerp(warningBorder, other.warningBorder, t)!,
+      dangerBorder: Color.lerp(dangerBorder, other.dangerBorder, t)!,
+      infoBorder: Color.lerp(infoBorder, other.infoBorder, t)!,
+      neutralBorder: Color.lerp(neutralBorder, other.neutralBorder, t)!,
     );
   }
 }
 
+typedef PresenceVisual = ({
+  Color? background,
+  Color foreground,
+  Color accent,
+  Color border,
+  IconData icon,
+  String symbol,
+  String label,
+});
+
 extension StatusPaletteX on BuildContext {
   StatusPalette get status => Theme.of(this).extension<StatusPalette>()!;
+
+  /// Visual lengkap (warna, border, ikon, simbol) untuk 8 status resmi
+  /// MagangHub — seluruh warna teks memenuhi WCAG AA >= 4.5:1.
+  PresenceVisual presenceVisual(PresenceStatus presence) {
+    final s = status;
+    final scheme = Theme.of(this).colorScheme;
+
+    return switch (presence) {
+      PresenceStatus.hadirDisetujui => (
+          background: s.successTint,
+          foreground: s.success,
+          accent: s.success,
+          border: s.successBorder,
+          icon: Icons.check_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.izinDisetujui => (
+          background: s.successTint,
+          foreground: s.success,
+          accent: s.success,
+          border: s.successBorder,
+          icon: Icons.remove_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.tidakHadir => (
+          background: s.dangerTint,
+          foreground: s.danger,
+          accent: s.danger,
+          border: s.dangerBorder,
+          icon: Icons.circle,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.kehadiranDitolak => (
+          background: s.dangerTint,
+          foreground: s.danger,
+          accent: s.danger,
+          border: s.dangerBorder,
+          icon: Icons.close_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.perluTindakanAnda => (
+          background: s.warningTint,
+          foreground: s.warning,
+          accent: s.warning,
+          border: s.warningBorder,
+          icon: Icons.warning_amber_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.menungguMentor => (
+          background: s.infoTint,
+          foreground: s.info,
+          accent: s.info,
+          border: s.infoBorder,
+          icon: Icons.schedule_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.belumDiisi => (
+          background: null,
+          foreground: scheme.onSurfaceVariant,
+          accent: s.neutral,
+          border: scheme.outlineVariant,
+          icon: Icons.radio_button_unchecked_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+      PresenceStatus.hariLibur => (
+          background: s.neutralTint,
+          foreground: s.neutral,
+          accent: s.neutral,
+          border: s.neutralBorder,
+          icon: Icons.event_busy_rounded,
+          symbol: presence.symbol,
+          label: presence.label,
+        ),
+    };
+  }
 }

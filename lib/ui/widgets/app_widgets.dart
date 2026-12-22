@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../core/calc.dart';
+import '../../core/formatters.dart';
 import '../theme/app_theme.dart';
 import 'soft_card.dart';
 
-/// Jarak standar. Semua layar memakai nilai ini, tidak ada angka yang dikira-kira.
+/// Jarak standar untuk seluruh layar.
 class AppSpacing {
   const AppSpacing._();
 
@@ -14,263 +16,310 @@ class AppSpacing {
   static const xl = 24.0;
   static const xxl = 32.0;
 
-  static const gutter = 20.0;
-  static const sectionGap = 28.0;
-  static const cardPadding = 20.0;
-  static const rowHeight = 52.0;
+  static const gutter = 16.0;
+  static const sectionGap = 24.0;
+  static const cardPadding = 16.0;
+  static const rowHeight = 48.0;
 }
 
-/// Kartu berwarna pastel. Teks di dalamnya selalu versi gelap dari hue yang sama.
-class PastelCard extends StatelessWidget {
-  const PastelCard({
-    super.key,
-    required this.background,
-    required this.foreground,
-    required this.child,
-    this.padding = const EdgeInsets.all(AppSpacing.cardPadding),
-    this.onTap,
-    this.radius = AppTheme.radiusCard,
-  });
+/// Tanda merek MonevKu (menggantikan ikon placeholder generik di Splash & Login).
+class AppBrandMark extends StatelessWidget {
+  const AppBrandMark({super.key, this.size = 40});
 
-  final Color background;
-  final Color foreground;
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final VoidCallback? onTap;
-  final double radius;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(radius),
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(size * 0.28),
       ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(radius),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(radius),
-          child: Padding(
-            padding: padding,
-            child: DefaultTextStyle.merge(
-              style: TextStyle(color: foreground),
-              child: IconTheme.merge(
-                data: IconThemeData(color: foreground, size: 22),
-                child: child,
-              ),
-            ),
-          ),
+      child: Text(
+        'M',
+        style: TextStyle(
+          color: scheme.onPrimary,
+          fontWeight: FontWeight.w800,
+          fontSize: size * 0.48,
+          height: 1,
+          letterSpacing: -0.5,
         ),
       ),
     );
   }
 }
 
-/// Kartu angka untuk grid dua kolom. Dipakai berpasangan dengan tinggi seragam.
-class StatCard extends StatelessWidget {
-  const StatCard({
+/// Avatar peserta yang selalu menampilkan inisial saat foto belum dimuat atau gagal.
+class UserAvatar extends StatelessWidget {
+  const UserAvatar({
     super.key,
-    required this.label,
-    required this.value,
-    required this.background,
-    required this.foreground,
-    this.caption,
-    this.icon,
+    required this.name,
+    this.photoUrl,
+    this.size = 40,
     this.onTap,
+    this.tooltip,
   });
 
-  final String label;
-  final String value;
-  final String? caption;
-  final IconData? icon;
-  final Color background;
-  final Color foreground;
+  final String name;
+  final String? photoUrl;
+  final double size;
   final VoidCallback? onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    return PastelCard(
-      background: background,
-      foreground: foreground,
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .take(2)
+        .map((part) => part[0].toUpperCase())
+        .join();
+    final safeInitials = initials.isEmpty ? 'M' : initials;
+
+    final fallback = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        shape: BoxShape.circle,
+        border: Border.all(color: scheme.outline),
+      ),
+      child: Text(
+        safeInitials,
+        style: text.labelLarge?.copyWith(
+          color: scheme.onPrimaryContainer,
+          fontSize: size * 0.34,
+        ),
+      ),
+    );
+
+    final url = photoUrl?.trim();
+    final Widget imageWidget = (url == null || url.isEmpty)
+        ? fallback
+        : ClipOval(
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  fallback,
+                  Image.network(
+                    url,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    frameBuilder: (_, child, frame, _) =>
+                        frame == null ? const SizedBox.shrink() : child,
+                  ),
+                ],
+              ),
+            ),
+          );
+
+    if (onTap == null) return imageWidget;
+
+    final tappable = Material(
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(child: imageWidget),
+        ),
+      ),
+    );
+
+    return Semantics(
+      button: true,
+      label: tooltip ?? 'Buka akun dan pengaturan',
+      child: tooltip == null
+          ? tappable
+          : Tooltip(message: tooltip!, child: tappable),
+    );
+  }
+}
+
+/// Pemilih periode `< Periode 1 .. 6 >` untuk Riwayat dan Uang saku.
+class PeriodSwitcherCard extends StatelessWidget {
+  const PeriodSwitcherCard({
+    super.key,
+    required this.periods,
+    required this.selectedIndex,
+    required this.currentIndex,
+    required this.onSelect,
+  });
+
+  final List<PeriodInfo> periods;
+  final int selectedIndex;
+  final int currentIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final clamped = selectedIndex.clamp(1, periods.length);
+    final period = periods[clamped - 1];
+    final canPrev = clamped > 1;
+    final canNext = clamped < periods.length;
+    final isCurrent = clamped == currentIndex;
+
+    return SoftCard(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: Row(
         children: [
-          Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18),
-                const SizedBox(width: AppSpacing.sm),
-              ],
-              Expanded(
-                child: Text(
-                  label.toUpperCase(),
-                  style: text.labelSmall?.copyWith(color: foreground),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          IconButton(
+            onPressed: canPrev ? () => onSelect(clamped - 1) : null,
+            icon: const Icon(Icons.chevron_left_rounded),
+            tooltip: 'Periode sebelumnya',
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: () => _pickPeriodSheet(context),
+              borderRadius: BorderRadius.circular(AppTheme.radiusControl),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          'Periode ${period.index} dari ${periods.length}',
+                          textAlign: TextAlign.center,
+                          style: text.titleMedium?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (isCurrent)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'aktif',
+                              style: text.labelSmall?.copyWith(
+                                color: scheme.onPrimaryContainer,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${formatDate(period.start)} – ${formatDate(period.end)}',
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: text.titleLarge?.copyWith(
-                color: foreground,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              maxLines: 1,
             ),
           ),
-          if (caption != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              caption!,
-              style: text.bodySmall?.copyWith(
-                color: foreground.withValues(alpha: 0.75),
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          IconButton(
+            onPressed: canNext ? () => onSelect(clamped + 1) : null,
+            icon: const Icon(Icons.chevron_right_rounded),
+            tooltip: 'Periode berikutnya',
+          ),
         ],
       ),
     );
   }
-}
 
-/// Kartu gradasi halus untuk blok utama hari ini.
-class GradientCard extends StatelessWidget {
-  const GradientCard({
-    super.key,
-    required this.from,
-    required this.to,
-    required this.foreground,
-    required this.child,
-    this.padding = const EdgeInsets.all(AppSpacing.cardPadding),
-  });
-
-  final Color from;
-  final Color to;
-  final Color foreground;
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [from, to],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+  Future<void> _pickPeriodSheet(BuildContext context) async {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text('Pilih periode magang', style: text.titleLarge),
+            ),
+            for (final item in periods)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusControl),
+                ),
+                selected: item.index == selectedIndex,
+                selectedTileColor: scheme.primaryContainer.withValues(alpha: 0.55),
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: item.index == selectedIndex
+                      ? scheme.primary
+                      : scheme.surfaceContainer,
+                  child: Text(
+                    '${item.index}',
+                    style: text.labelMedium?.copyWith(
+                      color: item.index == selectedIndex
+                          ? scheme.onPrimary
+                          : scheme.onSurface,
+                    ),
+                  ),
+                ),
+                title: Text('Periode ${item.index}'),
+                subtitle: Text(
+                  '${formatDate(item.start)} – ${formatDate(item.end)}',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                trailing: item.index == currentIndex
+                    ? Text(
+                        'Aktif',
+                        style: text.labelMedium?.copyWith(color: scheme.primary),
+                      )
+                    : null,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  onSelect(item.index);
+                },
+              ),
+          ],
         ),
-        borderRadius: BorderRadius.circular(AppTheme.radiusSheet),
-      ),
-      child: Padding(
-        padding: padding,
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: foreground),
-          child: IconTheme.merge(
-            data: IconThemeData(color: foreground, size: 22),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Cincin progres sederhana untuk ringkasan periode.
-class ProgressRing extends StatelessWidget {
-  const ProgressRing({
-    super.key,
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    required this.center,
-    this.size = 92,
-    this.stroke = 10,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final Widget center;
-  final double size;
-  final double stroke;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _RingPainter(
-          progress: progress.clamp(0.0, 1.0),
-          color: color,
-          trackColor: trackColor,
-          stroke: stroke,
-        ),
-        child: Center(child: center),
       ),
     );
   }
 }
 
-class _RingPainter extends CustomPainter {
-  const _RingPainter({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    required this.stroke,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final double stroke;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset(stroke / 2, stroke / 2) &
-        Size(size.width - stroke, size.height - stroke);
-    final track = Paint()
-      ..color = trackColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    final arc = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, 0, 6.28318530718, false, track);
-    canvas.drawArc(rect, -1.5707963268, 6.28318530718 * progress, false, arc);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.color != color ||
-      oldDelegate.trackColor != trackColor ||
-      oldDelegate.stroke != stroke;
-}
-
-/// Judul bagian, selalu berada di luar kartu.
+/// Judul bagian di luar kartu.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
     required this.title,
     this.trailing,
-    this.padding = const EdgeInsets.only(bottom: 10),
+    this.padding = const EdgeInsets.only(bottom: 8),
   });
 
   final String title;
@@ -287,9 +336,8 @@ class SectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title.toUpperCase(),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: scheme.onSurfaceVariant,
-                    letterSpacing: 0.6,
                   ),
             ),
           ),
@@ -307,7 +355,7 @@ class GroupCard extends StatelessWidget {
     required this.children,
     this.padding = const EdgeInsets.symmetric(
       horizontal: AppSpacing.cardPadding,
-      vertical: AppSpacing.sm,
+      vertical: AppSpacing.xs,
     ),
     this.onTap,
   });
@@ -330,10 +378,14 @@ class GroupCard extends StatelessWidget {
 }
 
 /// Baris di dalam kartu: label kiri, nilai kanan.
+///
+/// Nilai dibungkus [Flexible] agar teks panjang (nama kabupaten/provinsi atau
+/// font 1.3x) membungkus/memendek rapi tanpa pernah memicu RenderFlex overflow.
 class GroupRow extends StatelessWidget {
   const GroupRow({
     super.key,
     required this.label,
+    this.subtitle,
     this.value,
     this.icon,
     this.iconColor,
@@ -341,10 +393,11 @@ class GroupRow extends StatelessWidget {
     this.onTap,
     this.showDivider = false,
     this.trailing,
-    this.labelMaxLines = 1,
+    this.labelMaxLines = 2,
   });
 
   final String label;
+  final String? subtitle;
   final String? value;
   final IconData? icon;
   final Color? iconColor;
@@ -359,39 +412,64 @@ class GroupRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
+    final labelColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: text.bodyMedium,
+          maxLines: labelMaxLines,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (subtitle != null && subtitle!.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppSpacing.rowHeight),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             if (icon != null) ...[
               Icon(icon, size: 20, color: iconColor ?? scheme.onSurfaceVariant),
               const SizedBox(width: AppSpacing.md),
             ],
-            Expanded(
-              child: Text(
-                label,
-                style: text.bodyMedium,
-                maxLines: labelMaxLines,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Expanded(flex: 5, child: labelColumn),
             if (value != null) ...[
               const SizedBox(width: AppSpacing.md),
-              Text(
-                value!,
-                style: text.bodyMedium?.copyWith(
-                  color: valueColor ?? scheme.onSurface,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                flex: 4,
+                child: Text(
+                  value!,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(
+                    color: valueColor ?? scheme.onSurface,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
             ?trailing,
             if (onTap != null) ...[
               const SizedBox(width: AppSpacing.xs),
-              Icon(Icons.chevron_right_rounded, size: 20, color: scheme.outline),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
             ],
           ],
         ),
@@ -416,101 +494,35 @@ class GroupRow extends StatelessWidget {
   }
 }
 
-/// Dua tombol sejajar: satu menonjol, satu pendamping.
-class PrimaryActions extends StatelessWidget {
-  const PrimaryActions({
-    super.key,
-    required this.primaryLabel,
-    required this.onPrimary,
-    this.primaryIcon,
-    this.secondaryLabel,
-    this.onSecondary,
-    this.secondaryIcon,
-    this.showIcons = true,
-  });
-
-  final String primaryLabel;
-  final VoidCallback onPrimary;
-  final IconData? primaryIcon;
-  final String? secondaryLabel;
-  final VoidCallback? onSecondary;
-  final IconData? secondaryIcon;
-  final bool showIcons;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasSecondary = secondaryLabel != null && onSecondary != null;
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton(
-            onPressed: onPrimary,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (showIcons) ...[
-                  Icon(primaryIcon ?? Icons.open_in_new_rounded, size: 18),
-                  const SizedBox(width: AppSpacing.sm),
-                ],
-                Flexible(
-                  child: Text(primaryLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (hasSecondary) ...[
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: OutlinedButton(
-              onPressed: onSecondary,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (showIcons) ...[
-                    Icon(secondaryIcon ?? Icons.sync_rounded, size: 18),
-                    const SizedBox(width: AppSpacing.sm),
-                  ],
-                  Flexible(
-                    child: Text(
-                      secondaryLabel!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
     required this.title,
     this.description,
-    this.icon = Icons.inbox_rounded,
+    this.icon = Icons.inbox_outlined,
+    this.action,
   });
 
   final String title;
   final String? description;
   final IconData icon;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpacing.xl,
+        horizontal: AppSpacing.md,
+      ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 32, color: scheme.onSurfaceVariant),
           const SizedBox(height: AppSpacing.md),
-          Text(title, style: text.titleMedium),
+          Text(title, style: text.titleMedium, textAlign: TextAlign.center),
           if (description != null) ...[
             const SizedBox(height: AppSpacing.xs),
             Text(
@@ -518,6 +530,10 @@ class EmptyState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
+          ],
+          if (action != null) ...[
+            const SizedBox(height: AppSpacing.lg),
+            action!,
           ],
         ],
       ),
@@ -544,14 +560,13 @@ class SkeletonBlock extends StatelessWidget {
       height: height,
       width: width,
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
+        color: scheme.surfaceContainer,
         borderRadius: BorderRadius.circular(radius),
       ),
     );
   }
 }
 
-/// Rangka layar saat data sedang dimuat.
 class LoadingSkeleton extends StatelessWidget {
   const LoadingSkeleton({super.key});
 
@@ -560,13 +575,13 @@ class LoadingSkeleton extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.gutter),
       children: const [
-        SkeletonBlock(height: 20, width: 160),
-        SizedBox(height: AppSpacing.lg),
-        SkeletonBlock(height: 96, radius: AppTheme.radiusCard),
-        SizedBox(height: AppSpacing.xl),
-        SkeletonBlock(height: 14, width: 120),
+        SkeletonBlock(height: 22, width: 150),
         SizedBox(height: AppSpacing.md),
-        SkeletonBlock(height: 120, radius: AppTheme.radiusCard),
+        SkeletonBlock(height: 112, radius: AppTheme.radiusCard),
+        SizedBox(height: AppSpacing.md),
+        SkeletonBlock(height: 92, radius: AppTheme.radiusCard),
+        SizedBox(height: AppSpacing.md),
+        SkeletonBlock(height: 148, radius: AppTheme.radiusCard),
       ],
     );
   }
@@ -577,8 +592,10 @@ class ErrorPane extends StatelessWidget {
     super.key,
     required this.message,
     required this.onRetry,
+    this.title = 'Gagal memuat data',
   });
 
+  final String title;
   final String message;
   final VoidCallback onRetry;
 
@@ -589,19 +606,37 @@ class ErrorPane extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 32, color: scheme.onSurfaceVariant),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SoftCard(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 36,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(title, style: text.titleMedium, textAlign: TextAlign.center),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onRetry,
+                    child: const Text('Coba lagi'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
-          ],
+          ),
         ),
       ),
     );

@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:image/image.dart' as img;
 
 const int _size = 1024;
-final _brand = img.ColorRgba8(37, 99, 235, 255);
+final _brand = img.ColorRgba8(11, 110, 127, 255);
 final _white = img.ColorRgba8(255, 255, 255, 255);
 
 void main() {

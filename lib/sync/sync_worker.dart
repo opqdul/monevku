@@ -11,6 +11,7 @@ import '../data/api/monev_api.dart';
 import '../data/auth/auth_repository.dart';
 import '../data/cache/cache_store.dart';
 import '../data/local/app_settings.dart';
+import '../data/models.dart';
 import '../data/monitor_repository.dart';
 import '../widget/home_widget_service.dart';
 import '../widget/widget_payload.dart';
@@ -23,57 +24,51 @@ const _keyAnnouncementIds = 'snapshot_announcement_ids';
 /// Dijalankan di isolate terpisah oleh WorkManager.
 @pragma('vm:entry-point')
 void callbackDispatcher() {
-  debugPrint('[worker] dispatcher masuk');
   Workmanager().executeTask((task, inputData) async {
-    debugPrint('[worker] tugas diterima: $task');
     WidgetsFlutterBinding.ensureInitialized();
-    // Isolate latar punya memorinya sendiri, jadi data format tanggal harus
-    // dimuat ulang di sini. Tanpa ini, semua pemformatan tanggal gagal dan
-    // worker berhenti sebelum sempat memperbarui widget atau mengirim pengingat.
     await initializeDateFormatting('id_ID');
     final prefs = await SharedPreferences.getInstance();
-    debugPrint('[worker] preferensi siap');
+    await prefs.reload();
+    final hour = prefs.getInt(reminderHourKey) ?? 19;
+    final minute = prefs.getInt(reminderMinuteKey) ?? 0;
+
+    var shouldRetry = false;
     try {
       await NotificationService.instance.init();
-      debugPrint('[worker] notifikasi siap');
+
+      if (prefs.getBool(signedOutIntentionalKey) == true) {
+        return true;
+      }
 
       final api = await MonevApi.create();
       final cache = await CacheStore.create();
       final monitor = MonitorRepository(api, cache);
       final auth = AuthRepository(api);
       api.onSessionLost = auth.autoLogin;
-      debugPrint('[worker] api siap');
 
       if (!await api.refresh()) {
-        // Sesi berakhir: coba masuk lagi diam-diam memakai kredensial tersimpan.
-        debugPrint('[worker] sesi habis, coba login ulang otomatis');
-        if (await auth.autoLogin()) {
-          debugPrint('[worker] login ulang otomatis berhasil');
-        } else {
-          // Pengguna diberi tahu sekali sehari supaya tidak mengira pemantauan
-          // masih jalan, tetapi tidak diganggu berulang-ulang.
+        if (!await auth.autoLogin()) {
           await prefs.setString(
             backgroundWorkerErrorKey,
             'Sesi berakhir, buka aplikasi untuk masuk lagi',
           );
-          final todayKey = calc.dateKey(DateTime.now());
+          final todayKey = calc.dateKey(toWibWallClock(DateTime.now()));
           if (calc.shouldNotifySessionExpired(
             lastNoticeDate: prefs.getString(lastSessionNoticeKey),
             todayKey: todayKey,
           )) {
-            await NotificationService.instance.showStatusChange(
-              'Sesi berakhir. Buka aplikasi untuk masuk lagi supaya pemantauan lanjut.',
+            await NotificationService.instance.showSessionExpired(
+              'Buka aplikasi untuk masuk lagi supaya pemantauan lanjut.',
             );
             await prefs.setString(lastSessionNoticeKey, todayKey);
           }
           return true;
         }
       }
-      debugPrint('[worker] sesi tersegarkan');
 
       final profile = await monitor.profile(force: true);
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
+      final nowWib = toWibWallClock(DateTime.now());
+      final today = DateTime(nowWib.year, nowWib.month, nowWib.day);
       final period = calc.PeriodCalculator.currentPeriod(
         profile.startDate ?? today,
         profile.endDate ?? today,
@@ -82,9 +77,10 @@ void callbackDispatcher() {
 
       final results = await Future.wait([
         monitor.home(force: true),
-        monitor.dailyLogs(
+        monitor.dailyLogsForPeriod(
           participantId: profile.id,
-          month: DateTime(now.year, now.month),
+          start: period.$1,
+          end: period.$2,
           force: true,
         ),
         monitor.attendance(
@@ -93,15 +89,15 @@ void callbackDispatcher() {
           end: period.$2,
           force: true,
         ),
-        monitor.holidays(force: true),
+        monitor.holidaysForProfile(profile, force: true),
         monitor.announcements(force: true),
       ]);
 
-      final home = results[0] as dynamic;
-      final logs = results[1] as dynamic;
-      final attendance = results[2] as dynamic;
-      final holidays = results[3] as dynamic;
-      final announcements = results[4] as dynamic;
+      final home = results[0] as HomeStatus?;
+      final logs = results[1] as List<DailyLog>;
+      final attendance = results[2] as List<Attendance>;
+      final holidays = results[3] as List<Holiday>;
+      final announcements = results[4] as List<Announcement>;
 
       final payload = WidgetPayload.build(
         profile: profile,
@@ -109,57 +105,84 @@ void callbackDispatcher() {
         logs: logs,
         attendance: attendance,
         holidays: holidays,
-        now: now,
+        now: DateTime.now(),
         umkManual: await AppSettings.umkOverride(),
       );
       await HomeWidgetService.push(payload.toMap());
-      await prefs.setString(lastBackgroundSyncKey, now.toIso8601String());
+      await prefs.setString(
+        lastBackgroundSyncKey,
+        DateTime.now().toIso8601String(),
+      );
       await prefs.setString(backgroundWorkerErrorKey, '');
-      debugPrint('[worker] widget diperbarui');
 
-      if (task == reminderTaskName) {
-        await _applyReminderPlan(prefs, logs, home, now);
-        // Daftarkan lagi untuk besok, karena pengingat berupa tugas sekali jalan.
-        await scheduleDailyReminder(
-          prefs.getInt(reminderHourKey) ?? 19,
-          prefs.getInt(reminderMinuteKey) ?? 0,
-        );
-      } else {
+      final offWeekdays = calc.WorkdayCalendar.parseOffDays(profile.offDays);
+      final holidayDates = holidays
+          .map((h) => DateTime(h.date.year, h.date.month, h.date.day))
+          .toSet();
+
+      if (task != reminderTaskName) {
         await _notifyChanges(prefs, logs, announcements);
-        await _applyReminderPlan(prefs, logs, home, now);
       }
+
+      await _applyReminderPlan(
+        prefs: prefs,
+        logs: logs,
+        attendance: attendance,
+        home: home,
+        offWeekdays: offWeekdays,
+        holidayDates: holidayDates,
+        nowWib: nowWib,
+        hour: hour,
+        minute: minute,
+      );
     } catch (error) {
-      // Kesalahan disimpan supaya bisa dilihat pengguna, bukan ditelan diam-diam.
       debugPrint('[worker] gagal: $error');
       await prefs.setString(backgroundWorkerErrorKey, '$error');
+      shouldRetry = true;
+    } finally {
+      // Pastikan pengingat harian selalu terdaftar ulang untuk esok walau
+      // sinkronisasi malam ini terkendala jaringan.
+      if (task == reminderTaskName) {
+        try {
+          await scheduleDailyReminder(hour, minute);
+        } catch (_) {}
+      }
     }
-    debugPrint('[worker] selesai');
-    return true;
+    return !shouldRetry;
   });
 }
 
-/// Satu keputusan pengingat untuk dua jalur: tugas terjadwal dan sinkronisasi
-/// berkala.
-///
-/// Alarm presisi dipasang sekali jalan, jadi setiap pemeriksaan sekaligus
-/// memastikan alarm berikutnya tetap terpasang. Ini yang membuat pengingat tidak
-/// mati permanen setelah dibatalkan pada hari yang logbook-nya sudah diisi.
-Future<void> _applyReminderPlan(
-  SharedPreferences prefs,
-  List<dynamic> logs,
-  dynamic home,
-  DateTime now,
-) async {
-  final hour = prefs.getInt(reminderHourKey) ?? 19;
-  final minute = prefs.getInt(reminderMinuteKey) ?? 0;
-  final todayKey = calc.dateKey(now);
-  final hasLog = logs.any((log) => calc.dateKey(log.date as DateTime) == todayKey);
-  final offDay = home?.isHoliday == true || home?.isScheduledOffDay == true;
+Future<void> _applyReminderPlan({
+  required SharedPreferences prefs,
+  required List<DailyLog> logs,
+  required List<Attendance> attendance,
+  required HomeStatus? home,
+  required Set<int> offWeekdays,
+  required Set<DateTime> holidayDates,
+  required DateTime nowWib,
+  required int hour,
+  required int minute,
+}) async {
+  final todayKey = calc.dateKey(nowWib);
+  final todayDate = DateTime(nowWib.year, nowWib.month, nowWib.day);
+  final hasLogOrAttendance = logs.any((log) => calc.dateKey(log.date) == todayKey) ||
+      attendance.any((att) => calc.dateKey(att.date) == todayKey);
+  final offDay = home?.isHoliday == true ||
+      home?.isScheduledOffDay == true ||
+      offWeekdays.contains(todayDate.weekday) ||
+      holidayDates.contains(todayDate);
+
+  await persistReminderContext(
+    todayWib: nowWib,
+    todayDoneOrOff: hasLogOrAttendance || offDay,
+    offWeekdays: offWeekdays,
+    holidays: holidayDates,
+  );
 
   final plan = calc.ReminderPlan.decide(
-    nowMinutes: calc.LogbookReminder.minutesOf(now),
+    nowMinutes: calc.LogbookReminder.minutesOf(nowWib),
     reminderMinutes: hour * 60 + minute,
-    hasLog: hasLog,
+    hasLog: hasLogOrAttendance,
     offDay: offDay,
     alreadyNotified: prefs.getString(lastReminderDateKey) == todayKey,
   );
@@ -168,44 +191,58 @@ Future<void> _applyReminderPlan(
     await NotificationService.instance.cancelReminder();
   }
 
+  final fullScreenAlarm = await AppSettings.fullScreenAlarmEnabled();
+
   if (plan.notify) {
-    final midnight =
-        DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    final remaining = wibMidnightAfter(nowWib).difference(nowWib);
     await NotificationService.instance
-        .showLogbookReminder(formatCountdown(midnight.difference(now)));
+        .showLogbookReminder(formatCountdown(remaining));
     await prefs.setString(lastReminderDateKey, todayKey);
   }
 
-  if (plan.reschedule) {
-    await NotificationService.instance
-        .scheduleExactLogbookReminder(hour: hour, minute: minute);
+  if (plan.reschedule && !fullScreenAlarm) {
+    await NotificationService.instance.scheduleExactLogbookReminder(
+      hour: hour,
+      minute: minute,
+      forceReplace: true,
+      fullScreenAlarm: false,
+      skipToday: hasLogOrAttendance || offDay || plan.notify,
+      offWeekdays: offWeekdays,
+      holidays: holidayDates,
+    );
   }
 }
 
 Future<void> _notifyChanges(
   SharedPreferences prefs,
-  List<dynamic> logs,
-  List<dynamic> announcements,
+  List<DailyLog> logs,
+  List<Announcement> announcements,
 ) async {
   final currentStates = {
-    for (final log in logs) calc.dateKey(log.date as DateTime): log.state as String,
+    for (final log in logs) calc.dateKey(log.date): log.state,
   };
   final previousStates = _decodeMap(prefs.getString(_keyLogStates));
   for (final entry in currentStates.entries) {
     final previous = previousStates[entry.key];
     if (previous != null && previous != entry.value) {
-      await NotificationService.instance
-          .showStatusChange('Laporan ${entry.key} sekarang ${_stateLabel(entry.value)}');
+      final parsedDate = parseIsoDate(entry.key);
+      final labelDate =
+          parsedDate == null ? entry.key : formatShortDate(parsedDate);
+      await NotificationService.instance.showStatusChange(
+        'Laporan $labelDate sekarang ${_stateLabel(entry.value)}',
+      );
     }
   }
   await prefs.setString(_keyLogStates, jsonEncode(currentStates));
 
   final currentIds = announcements.map((item) => '${item.id}').toSet();
-  final previousIds = prefs.getStringList(_keyAnnouncementIds)?.toSet() ?? <String>{};
-  final fresh = announcements.where((item) => !previousIds.contains('${item.id}')).toList();
+  final previousIds =
+      prefs.getStringList(_keyAnnouncementIds)?.toSet() ?? <String>{};
+  final fresh =
+      announcements.where((item) => !previousIds.contains('${item.id}')).toList();
   if (previousIds.isNotEmpty && fresh.isNotEmpty) {
     await NotificationService.instance
-        .showNewAnnouncement(fresh.first.title as String, fresh.length);
+        .showNewAnnouncement(fresh.first.title, fresh.length);
   }
   await prefs.setStringList(_keyAnnouncementIds, currentIds.toList());
 }
@@ -221,9 +258,13 @@ Map<String, String> _decodeMap(String? raw) {
   return {};
 }
 
-String _stateLabel(String state) => switch (state.toUpperCase()) {
-      'APPROVED' => 'disetujui',
-      'PENDING' => 'menunggu review',
-      'REJECTED' => 'ditolak',
-      _ => state.toLowerCase(),
+String _stateLabel(String state) => switch (state.trim().toUpperCase()) {
+      'APPROVED' || 'DISETUJUI' => 'disetujui mentor',
+      'PENDING' || 'SUBMITTED' || 'WAITING_MENTOR' || 'MENUNGGU' =>
+        'menunggu review mentor',
+      'REVISION' || 'REVISI' || 'NEED_ACTION' || 'ACTION_REQUIRED' ||
+      'PERLU_TINDAKAN' || 'RETURNED' =>
+        'perlu diperbaiki',
+      'REJECTED' || 'DITOLAK' => 'ditolak mentor',
+      _ => state.toLowerCase().replaceAll('_', ' '),
     };

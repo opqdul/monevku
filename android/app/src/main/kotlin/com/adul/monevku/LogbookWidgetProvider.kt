@@ -22,8 +22,6 @@ class LogbookWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        // Widget tidak bisa mengambil data sendiri, jadi tugas sinkronisasi
-        // dilempar ke WorkManager supaya isinya ikut segar tanpa membuka aplikasi.
         enqueueSync(context)
         appWidgetIds.forEach { id -> render(context, appWidgetManager, id) }
     }
@@ -47,7 +45,6 @@ class LogbookWidgetProvider : AppWidgetProvider() {
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 SYNC_REQUEST_NAME,
-                // Kebijakan keep: permintaan yang belum selesai tidak ditumpuk.
                 ExistingWorkPolicy.KEEP,
                 request,
             )
@@ -85,29 +82,35 @@ class LogbookWidgetProvider : AppWidgetProvider() {
         manager.updateAppWidget(widgetId, views)
     }
 
-    /// Hitung mundur dihitung saat menggambar supaya angkanya selalu benar.
+    /// Hitung mundur dihitung saat menggambar supaya angkanya selalu akurat.
     private fun countdownText(deadline: Long, stored: String, updated: String): String {
         if (deadline <= 0L) {
             return if (updated.isNotEmpty()) "Diperbarui $updated" else stored
         }
         val remaining = deadline - System.currentTimeMillis()
-        if (remaining <= 0L) return "Batas 23:59 sudah lewat"
+        // Jika sudah lewat lebih dari 2 jam (hari sudah berganti sebelum sinkron),
+        // arahkan pengguna menyinkronkan ulang daripada menampilkan batas kemarin.
+        if (remaining <= -7_200_000L) {
+            return if (updated.isNotEmpty()) "Ketuk untuk perbarui · $updated" else "Ketuk untuk memperbarui"
+        }
+        if (remaining <= 0L) return "Batas 23:59 WIB sudah lewat"
         val hours = remaining / 3_600_000L
         val minutes = (remaining % 3_600_000L) / 60_000L
         return if (hours > 0) {
-            "sisa ${hours}j ${minutes}m sampai 23:59 WIB"
+            "Sisa ${hours}j ${minutes.toString().padStart(2, '0')}m sampai 23:59 WIB"
         } else {
-            "sisa ${minutes}m sampai 23:59 WIB"
+            "Sisa ${minutes}m sampai 23:59 WIB"
         }
     }
 
-    /// Warna teks status mengikuti palet pastel aplikasi.
+    /// Warna teks status mengikuti palet Harbor Metric Slate / Material You.
     private fun statusColor(context: Context, state: String): Int = when (state) {
-        "approved" -> context.getColor(R.color.widget_on_mint)
-        "pending" -> context.getColor(R.color.widget_on_mango)
-        "rejected" -> context.getColor(R.color.widget_on_red)
+        "approved", "leave" -> context.getColor(R.color.widget_on_ok)
+        "pending" -> context.getColor(R.color.widget_accent)
+        "need_action", "empty" -> context.getColor(R.color.widget_on_warn)
+        "rejected", "absent" -> context.getColor(R.color.widget_on_danger)
         "off" -> context.getColor(R.color.widget_muted)
-        else -> context.getColor(R.color.widget_on_pink)
+        else -> context.getColor(R.color.widget_text)
     }
 
     private fun openApp(context: Context): PendingIntent {
@@ -136,7 +139,6 @@ class LogbookWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        // Sama dengan nama penyimpanan bawaan plugin home_widget di Android.
         private const val PREFS_NAME = "HomeWidgetPreferences"
         private const val SYNC_TASK_NAME = "monev-sync"
         private const val SYNC_REQUEST_NAME = "monev-widget-sync"
