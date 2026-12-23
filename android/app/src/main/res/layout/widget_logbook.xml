@@ -32,14 +32,25 @@
             android:layout_height="wrap_content"
             android:background="@drawable/widget_chip"
             android:letterSpacing="0.06"
-            android:paddingStart="12dp"
+            android:paddingStart="11dp"
             android:paddingTop="5dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="11dp"
             android:paddingBottom="5dp"
             android:text="@string/widget_placeholder_date"
             android:textColor="@color/widget_muted"
             android:textSize="11sp"
             android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/widget_refresh"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_chip"
+            android:contentDescription="Perbarui data widget"
+            android:padding="6dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
     <TextView

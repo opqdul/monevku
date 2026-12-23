@@ -13,13 +13,12 @@ import '../data/cache/cache_store.dart';
 import '../data/local/app_settings.dart';
 import '../data/models.dart';
 import '../data/monitor_repository.dart';
+import '../update/app_updater.dart';
 import '../widget/home_widget_service.dart';
 import '../widget/widget_payload.dart';
+import 'change_tracker.dart';
 import 'notification_service.dart';
 import 'sync_tasks.dart';
-
-const _keyLogStates = 'snapshot_log_states';
-const _keyAnnouncementIds = 'snapshot_announcement_ids';
 
 /// Dijalankan di isolate terpisah oleh WorkManager.
 @pragma('vm:entry-point')
@@ -67,13 +66,13 @@ void callbackDispatcher() {
       }
 
       final profile = await monitor.profile(force: true);
-      final nowWib = toWibWallClock(DateTime.now());
+      final nowUtc = DateTime.now().toUtc();
+      final nowWib = toWibWallClock(nowUtc);
       final today = DateTime(nowWib.year, nowWib.month, nowWib.day);
-      final period = calc.PeriodCalculator.currentPeriod(
-        profile.startDate ?? today,
-        profile.endDate ?? today,
-        today,
-      );
+      final start = profile.startDate ?? today;
+      final end = profile.endDate ?? today;
+      final periodIndex = calc.PeriodCalculator.currentIndex(start, end, today);
+      final period = calc.PeriodCalculator.currentPeriod(start, end, today);
 
       final results = await Future.wait([
         monitor.home(force: true),
@@ -91,6 +90,15 @@ void callbackDispatcher() {
         ),
         monitor.holidaysForProfile(profile, force: true),
         monitor.announcements(force: true),
+        monitor.paymentClaim(periodStart: period.$1, force: true),
+        profile.batchId == null
+            ? Future<ClaimsReadiness?>.value(null)
+            : monitor.claimsReadiness(
+                participantId: profile.id,
+                scheduleId: profile.batchId!,
+                periodStart: period.$1,
+                force: true,
+              ),
       ]);
 
       final home = results[0] as HomeStatus?;
@@ -98,6 +106,8 @@ void callbackDispatcher() {
       final attendance = results[2] as List<Attendance>;
       final holidays = results[3] as List<Holiday>;
       final announcements = results[4] as List<Announcement>;
+      final claim = results[5] as ClaimSummary?;
+      final readiness = results[6] as ClaimsReadiness?;
 
       final payload = WidgetPayload.build(
         profile: profile,
@@ -105,7 +115,7 @@ void callbackDispatcher() {
         logs: logs,
         attendance: attendance,
         holidays: holidays,
-        now: DateTime.now(),
+        now: nowUtc,
         umkManual: await AppSettings.umkOverride(),
       );
       await HomeWidgetService.push(payload.toMap());
@@ -121,7 +131,20 @@ void callbackDispatcher() {
           .toSet();
 
       if (task != reminderTaskName) {
-        await _notifyChanges(prefs, logs, announcements);
+        await _notifyChanges(
+          prefs: prefs,
+          attendance: attendance,
+          logs: logs,
+          announcements: announcements,
+        );
+        await _notifyClaimWindow(
+          prefs: prefs,
+          periodIndex: periodIndex,
+          claim: claim,
+          readiness: readiness,
+          nowUtc: nowUtc,
+        );
+        await _checkBackgroundAppUpdate();
       }
 
       await _applyReminderPlan(
@@ -165,7 +188,8 @@ Future<void> _applyReminderPlan({
 }) async {
   final todayKey = calc.dateKey(nowWib);
   final todayDate = DateTime(nowWib.year, nowWib.month, nowWib.day);
-  final hasLogOrAttendance = logs.any((log) => calc.dateKey(log.date) == todayKey) ||
+  final hasLogOrAttendance =
+      logs.any((log) => calc.dateKey(log.date) == todayKey) ||
       attendance.any((att) => calc.dateKey(att.date) == todayKey);
   final offDay = home?.isHoliday == true ||
       home?.isScheduledOffDay == true ||
@@ -213,58 +237,81 @@ Future<void> _applyReminderPlan({
   }
 }
 
-Future<void> _notifyChanges(
-  SharedPreferences prefs,
-  List<DailyLog> logs,
-  List<Announcement> announcements,
-) async {
-  final currentStates = {
-    for (final log in logs) calc.dateKey(log.date): log.state,
-  };
-  final previousStates = _decodeMap(prefs.getString(_keyLogStates));
-  for (final entry in currentStates.entries) {
-    final previous = previousStates[entry.key];
-    if (previous != null && previous != entry.value) {
-      final parsedDate = parseIsoDate(entry.key);
-      final labelDate =
-          parsedDate == null ? entry.key : formatShortDate(parsedDate);
-      await NotificationService.instance.showStatusChange(
-        'Laporan $labelDate sekarang ${_stateLabel(entry.value)}',
-      );
-    }
+Future<void> _notifyChanges({
+  required SharedPreferences prefs,
+  required List<Attendance> attendance,
+  required List<DailyLog> logs,
+  required List<Announcement> announcements,
+}) async {
+  final currentStates = StatusChangeTracker.buildSnapshot(
+    attendance: attendance,
+    logs: logs,
+  );
+  final previousStates =
+      StatusChangeTracker.decodeMap(prefs.getString(snapshotDayStatesKey));
+  final changes = StatusChangeTracker.diff(previousStates, currentStates);
+  final batch = StatusChangeTracker.summarize(changes);
+
+  if (batch.urgentMessage != null) {
+    await NotificationService.instance
+        .showUrgentStatusChange(batch.urgentMessage!);
   }
-  await prefs.setString(_keyLogStates, jsonEncode(currentStates));
+  if (batch.approvedMessage != null) {
+    await NotificationService.instance.showStatusChange(batch.approvedMessage!);
+  } else if (batch.otherMessage != null) {
+    await NotificationService.instance.showStatusChange(batch.otherMessage!);
+  }
+
+  final merged = {...previousStates, ...currentStates};
+  await prefs.setString(snapshotDayStatesKey, jsonEncode(merged));
 
   final currentIds = announcements.map((item) => '${item.id}').toSet();
   final previousIds =
-      prefs.getStringList(_keyAnnouncementIds)?.toSet() ?? <String>{};
-  final fresh =
-      announcements.where((item) => !previousIds.contains('${item.id}')).toList();
+      prefs.getStringList(snapshotAnnouncementIdsKey)?.toSet() ?? <String>{};
+  final fresh = announcements
+      .where((item) => !previousIds.contains('${item.id}'))
+      .toList(growable: false);
   if (previousIds.isNotEmpty && fresh.isNotEmpty) {
     await NotificationService.instance
         .showNewAnnouncement(fresh.first.title, fresh.length);
   }
-  await prefs.setStringList(_keyAnnouncementIds, currentIds.toList());
+  await prefs.setStringList(
+    snapshotAnnouncementIdsKey,
+    {...previousIds, ...currentIds}.toList(growable: false),
+  );
 }
 
-Map<String, String> _decodeMap(String? raw) {
-  if (raw == null || raw.isEmpty) return {};
+Future<void> _notifyClaimWindow({
+  required SharedPreferences prefs,
+  required int periodIndex,
+  required ClaimSummary? claim,
+  required ClaimsReadiness? readiness,
+  required DateTime nowUtc,
+}) async {
+  final notice = ClaimWindowNotice.evaluate(
+    periodIndex: periodIndex,
+    claim: claim,
+    readiness: readiness,
+    nowUtc: nowUtc,
+  );
+  if (notice == null || !notice.isWindowOpen) return;
+  if (prefs.getString(lastNotifiedClaimPeriodKey) == notice.windowKey) return;
+
+  await NotificationService.instance.showClaimWindowOpen(
+    title: notice.title,
+    body: notice.subtitle,
+  );
+  await prefs.setString(lastNotifiedClaimPeriodKey, notice.windowKey);
+}
+
+Future<void> _checkBackgroundAppUpdate() async {
   try {
-    final decoded = jsonDecode(raw);
-    if (decoded is Map) {
-      return decoded.map((key, value) => MapEntry('$key', '$value'));
-    }
+    final result = await AppUpdater.instance.check(manual: false);
+    final release = result.available;
+    if (release == null) return;
+    final lastNotified = await AppSettings.lastNotifiedUpdateVersion();
+    if (lastNotified == release.version) return;
+    await NotificationService.instance.showAppUpdateAvailable(release.version);
+    await AppSettings.setLastNotifiedUpdateVersion(release.version);
   } catch (_) {}
-  return {};
 }
-
-String _stateLabel(String state) => switch (state.trim().toUpperCase()) {
-      'APPROVED' || 'DISETUJUI' => 'disetujui mentor',
-      'PENDING' || 'SUBMITTED' || 'WAITING_MENTOR' || 'MENUNGGU' =>
-        'menunggu review mentor',
-      'REVISION' || 'REVISI' || 'NEED_ACTION' || 'ACTION_REQUIRED' ||
-      'PERLU_TINDAKAN' || 'RETURNED' =>
-        'perlu diperbaiki',
-      'REJECTED' || 'DITOLAK' => 'ditolak mentor',
-      _ => state.toLowerCase().replaceAll('_', ' '),
-    };

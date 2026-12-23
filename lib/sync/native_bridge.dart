@@ -66,12 +66,33 @@ class NativeBridge {
     }
   }
 
-  static Future<String> appVersion() async {
+  static Future<String?> tryAppVersion() async {
     try {
-      return await _channel.invokeMethod<String>('appVersion') ?? '0.2.0';
+      final v = await _channel.invokeMethod<String>('appVersion');
+      return v != null && v.trim().isNotEmpty ? v.trim() : null;
     } catch (_) {
-      return '0.2.0';
+      return null;
     }
+  }
+
+  static Future<String> appVersion() async {
+    return await tryAppVersion() ?? '0.2.2';
+  }
+
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openBatteryOptimizationSettings() async {
+    try {
+      await _channel.invokeMethod<void>('openBatteryOptimizationSettings');
+    } catch (_) {}
   }
 
   static Future<bool> canRequestPackageInstalls() async {

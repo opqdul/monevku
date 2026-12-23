@@ -13,6 +13,7 @@ class WidgetPayload {
     required this.deadlineMillis,
     required this.updated,
     required this.dateLabel,
+    required this.dateKey,
   });
 
   final String status;
@@ -32,6 +33,9 @@ class WidgetPayload {
   /// Tanggal hari ini, dipakai chip di sudut widget.
   final String dateLabel;
 
+  /// Tanggal WIB (`YYYY-MM-DD`) agar widget mendeteksi pergantian hari 00:00 WIB.
+  final String dateKey;
+
   Map<String, String> toMap() => {
         'status': status,
         'countdown': countdown,
@@ -41,6 +45,7 @@ class WidgetPayload {
         'deadline': '$deadlineMillis',
         'updated': updated,
         'dateLabel': dateLabel,
+        'dateKey': dateKey,
       };
 
   static WidgetPayload build({
@@ -169,6 +174,7 @@ class WidgetPayload {
       deadlineMillis: needsCountdown ? deadlineUtcMillis : 0,
       updated: '${formatTime(nowWib)} WIB',
       dateLabel: formatShortDate(today),
+      dateKey: todayKey,
     );
   }
 

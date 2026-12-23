@@ -201,6 +201,9 @@ class AkunPage extends ConsumerWidget {
               const SectionHeader(title: 'Pengingat & alarm logbook'),
               ReminderSettingsCard(state: live),
               const SizedBox(height: AppSpacing.sectionGap),
+              const SectionHeader(title: 'Tampilan'),
+              const _ThemeSettingsCard(),
+              const SizedBox(height: AppSpacing.sectionGap),
               const SectionHeader(title: 'Pembaruan aplikasi'),
               const _AppUpdateCard(),
               const SizedBox(height: AppSpacing.sectionGap),
@@ -408,11 +411,13 @@ class ReminderSettingsCard extends StatefulWidget {
   State<ReminderSettingsCard> createState() => _ReminderSettingsCardState();
 }
 
-class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
+class _ReminderSettingsCardState extends State<ReminderSettingsCard>
+    with WidgetsBindingObserver {
   int _hour = 19;
   int _minute = 0;
   bool _fullScreenAlarm = false;
   bool _canFullScreenIntent = true;
+  bool? _ignoringBattery;
   bool? _permission;
   bool _busy = false;
   String? _syncError;
@@ -424,7 +429,21 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -434,6 +453,7 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
     final minute = prefs.getInt(reminderMinuteKey) ?? 0;
     final fullScreen = await AppSettings.fullScreenAlarmEnabled();
     final canFullScreen = await NativeBridge.canUseFullScreenIntent();
+    final ignoringBattery = await NativeBridge.isIgnoringBatteryOptimizations();
     final stored = prefs.getString(backgroundSyncErrorKey) ?? '';
     final lastSync =
         DateTime.tryParse(prefs.getString(lastBackgroundSyncKey) ?? '');
@@ -454,6 +474,7 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
       _minute = minute;
       _fullScreenAlarm = fullScreen;
       _canFullScreenIntent = canFullScreen;
+      _ignoringBattery = ignoringBattery;
       _permission = granted;
       _syncError = stored.isEmpty ? null : stored;
       _workerError = workerError.isEmpty ? null : workerError;
@@ -698,6 +719,49 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
                 ),
             ],
           ),
+          Divider(height: 1, color: scheme.outlineVariant),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Latar tanpa pembatasan',
+                  style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+              if (_ignoringBattery == null)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                InkWell(
+                  onTap: () async {
+                    await NativeBridge.openBatteryOptimizationSettings();
+                    await Future<void>.delayed(const Duration(seconds: 1));
+                    await _load();
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Center(
+                      child: StatusChip(
+                        label: _ignoringBattery! ? 'Aktif' : 'Dibatasi · Atur',
+                        icon: _ignoringBattery!
+                            ? Icons.check_rounded
+                            : Icons.battery_saver_rounded,
+                        color: _ignoringBattery! ? s.success : s.warning,
+                        background:
+                            _ignoringBattery! ? s.successTint : s.warningTint,
+                        borderColor: _ignoringBattery!
+                            ? s.successBorder
+                            : s.warningBorder,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.md),
           Text(
             'Pengingat memakai alarm tepat waktu Android dan otomatis melewati hari libur nasional, akhir pekan, atau hari yang logbook-nya sudah diisi. '
@@ -782,6 +846,61 @@ class _ReminderSettingsCardState extends State<ReminderSettingsCard> {
   }
 }
 
+class _ThemeSettingsCard extends ConsumerWidget {
+  const _ThemeSettingsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+
+    return SoftCard(
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Tema tampilan',
+            style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Pilih terang, gelap, atau ikuti pengaturan perangkat.',
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SegmentedButton<ThemeMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.system,
+                icon: Icon(Icons.brightness_auto_rounded, size: 16),
+                label: Text('Sistem'),
+              ),
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.light,
+                icon: Icon(Icons.light_mode_rounded, size: 16),
+                label: Text('Terang'),
+              ),
+              ButtonSegment<ThemeMode>(
+                value: ThemeMode.dark,
+                icon: Icon(Icons.dark_mode_rounded, size: 16),
+                label: Text('Gelap'),
+              ),
+            ],
+            selected: {mode},
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) return;
+              ref.read(themeModeProvider.notifier).setMode(selection.first);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AppUpdateCard extends StatefulWidget {
   const _AppUpdateCard();
 
@@ -790,7 +909,7 @@ class _AppUpdateCard extends StatefulWidget {
 }
 
 class _AppUpdateCardState extends State<_AppUpdateCard> {
-  String _version = '0.2.1';
+  String _version = '0.2.2';
   bool _checking = false;
 
   @override

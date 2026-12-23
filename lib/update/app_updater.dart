@@ -65,7 +65,7 @@ class AppUpdater {
 
   static final AppUpdater instance = AppUpdater._();
 
-  static const _autoCheckInterval = Duration(hours: 24);
+  static const _autoCheckInterval = Duration(hours: 3);
 
   /// Klien terpisah tanpa cookie/token Kemnaker agar data sesi tidak pernah
   /// keluar ke domain lain.
@@ -133,10 +133,20 @@ class AppUpdater {
     return apks.first;
   }
 
-  /// Memeriksa pembaruan terbaru. Jika [manual] false, dibatasi maks 1x/24 jam
+  /// Memeriksa pembaruan terbaru. Jika [manual] false, dibatasi maks 1x/3 jam
   /// dan menghormati versi yang sudah dilewati pengguna.
   Future<UpdateCheckResult> check({bool manual = false}) async {
-    final current = await NativeBridge.appVersion();
+    final nativeVersion = await NativeBridge.tryAppVersion();
+    if (nativeVersion != null) {
+      await AppSettings.setCachedAppVersion(nativeVersion);
+    }
+    final cachedVersion = nativeVersion ?? await AppSettings.cachedAppVersion();
+    if (!manual && cachedVersion == null) {
+      // Di isolate latar sebelum aplikasi pernah terbuka di foreground, hindari
+      // perbandingan versi agar tidak memicu notifikasi palsu.
+      return const UpdateCheckResult(currentVersion: '');
+    }
+    final current = cachedVersion ?? await NativeBridge.appVersion();
     if (!manual) {
       final last = await AppSettings.lastUpdateCheckAt();
       if (last != null &&

@@ -16,11 +16,16 @@ class NotificationService {
   static const channelStatus = 'status';
   static const channelAnnouncement = 'pengumuman';
   static const channelSession = 'sesi';
+  static const channelClaim = 'pengajuan';
+  static const channelUpdate = 'pembaruan';
 
   static const int idReminder = 1001;
   static const int idStatus = 1002;
   static const int idAnnouncement = 1003;
   static const int idSession = 1004;
+  static const int idStatusUrgent = 1005;
+  static const int idClaim = 1006;
+  static const int idUpdate = 1007;
 
   static const _payloadOpenSite = 'open_site';
 
@@ -70,6 +75,21 @@ class NotificationService {
         channelSession,
         'Status sesi',
         description: 'Pemberitahuan saat sesi login perlu diperbarui',
+      ),
+    );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        channelClaim,
+        'Pengajuan uang saku',
+        description: 'Pemberitahuan saat jendela pengajuan uang saku dibuka',
+        importance: Importance.high,
+      ),
+    );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        channelUpdate,
+        'Pembaruan aplikasi',
+        description: 'Pemberitahuan saat versi baru MonevKu dirilis di GitHub',
       ),
     );
     _initialized = true;
@@ -240,8 +260,42 @@ class NotificationService {
         id: idStatus,
         channelId: channelStatus,
         channelName: 'Perubahan status',
-        title: 'Status logbook berubah',
+        title: 'Status kehadiran diperbarui',
         body: message,
+      );
+
+  Future<void> showUrgentStatusChange(String message) => _show(
+        id: idStatusUrgent,
+        channelId: channelReminder,
+        channelName: 'Pengingat logbook',
+        title: 'Perlu tindakan pada logbook',
+        body: message,
+        importance: Importance.high,
+        priority: Priority.high,
+        payload: _payloadOpenSite,
+      );
+
+  Future<void> showClaimWindowOpen({
+    required String title,
+    required String body,
+  }) =>
+      _show(
+        id: idClaim,
+        channelId: channelClaim,
+        channelName: 'Pengajuan uang saku',
+        title: title,
+        body: body,
+        importance: Importance.high,
+        priority: Priority.high,
+        payload: _payloadOpenSite,
+      );
+
+  Future<void> showAppUpdateAvailable(String version) => _show(
+        id: idUpdate,
+        channelId: channelUpdate,
+        channelName: 'Pembaruan aplikasi',
+        title: 'MonevKu v$version tersedia',
+        body: 'Buka aplikasi untuk mengunduh dan memasang pembaruan terbaru.',
       );
 
   Future<void> showNewAnnouncement(String title, int count) => _show(

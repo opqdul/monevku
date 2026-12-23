@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_shell.dart';
 import 'data/local/app_settings.dart';
+import 'providers.dart';
 import 'sync/notification_service.dart';
 import 'sync/sync_scheduler.dart';
 import 'sync/sync_tasks.dart';
@@ -42,17 +43,18 @@ Future<void> _initBackgroundServices() async {
   }
 }
 
-class MonevKuApp extends StatelessWidget {
+class MonevKuApp extends ConsumerWidget {
   const MonevKuApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
     return MaterialApp(
       title: 'MonevKu',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       locale: const Locale('id', 'ID'),
       supportedLocales: const [Locale('id', 'ID'), Locale('en', 'US')],
       localizationsDelegates: const [

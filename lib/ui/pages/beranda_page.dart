@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/calc.dart';
 import '../../core/formatters.dart';
 import '../../providers.dart' show WorkdayTick;
+import '../../sync/change_tracker.dart' show ClaimWindowNotice;
 import '../../update/app_updater.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_widgets.dart';
@@ -63,6 +64,7 @@ class BerandaViewData {
     required this.unreadAnnouncements,
     this.recentAnnouncements = const [],
     this.workdayTicks = const [],
+    this.claimNotice,
     this.photoUrl,
     this.syncedLabel,
   });
@@ -94,6 +96,7 @@ class BerandaViewData {
   final int unreadAnnouncements;
   final List<AnnouncementPreview> recentAnnouncements;
   final List<WorkdayTick> workdayTicks;
+  final ClaimWindowNotice? claimNotice;
   final String? syncedLabel;
 
   BerandaViewData copyWith({
@@ -128,6 +131,7 @@ class BerandaViewData {
         unreadAnnouncements: unreadAnnouncements ?? this.unreadAnnouncements,
         recentAnnouncements: recentAnnouncements ?? this.recentAnnouncements,
         workdayTicks: workdayTicks,
+        claimNotice: claimNotice,
         syncedLabel: syncedLabel,
       );
 }
@@ -194,6 +198,13 @@ class BerandaPage extends StatelessWidget {
           onOpenWebsite: onOpenWebsite,
           onSync: onSync,
         ),
+        if (data.claimNotice != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          _ClaimWindowBanner(
+            notice: data.claimNotice!,
+            onTap: onOpenStipend,
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         _PeriodPulseCard(
           data: data,
@@ -294,6 +305,75 @@ class _TopBar extends StatelessWidget {
             onTap: onOpenSettings,
             tooltip: 'Akun & pengaturan',
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClaimWindowBanner extends StatelessWidget {
+  const _ClaimWindowBanner({required this.notice, this.onTap});
+
+  final ClaimWindowNotice notice;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final s = context.status;
+
+    final (Color fg, Color bg, Color border, IconData icon) = notice.isWindowOpen
+        ? (notice.isReady
+            ? (
+                s.success,
+                s.successTint,
+                s.successBorder,
+                Icons.verified_rounded,
+              )
+            : (
+                s.warning,
+                s.warningTint,
+                s.warningBorder,
+                Icons.assignment_late_outlined,
+              ))
+        : (
+            s.info,
+            s.infoTint,
+            s.infoBorder,
+            Icons.event_note_rounded,
+          );
+
+    return SoftCard(
+      onTap: onTap,
+      color: bg,
+      borderColor: border,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 20, color: fg),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  notice.title,
+                  style: text.labelLarge?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  notice.subtitle,
+                  style: text.bodySmall?.copyWith(color: fg),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right_rounded, size: 20, color: fg),
         ],
       ),
     );

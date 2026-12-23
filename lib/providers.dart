@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +11,7 @@ import 'data/local/app_settings.dart';
 import 'data/local/read_store.dart';
 import 'data/models.dart';
 import 'data/monitor_repository.dart';
+import 'sync/change_tracker.dart';
 import 'sync/notification_service.dart';
 import 'sync/sync_scheduler.dart';
 import 'sync/sync_tasks.dart';
@@ -214,6 +216,11 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
     final loaded = await _load(force: false);
     await _pushWidget(loaded);
     await _syncReminderSchedule(loaded);
+    await StatusChangeTracker.persistFromForeground(
+      attendance: loaded.attendance,
+      logs: loaded.logs,
+      announcements: loaded.announcements,
+    );
     return loaded;
   }
 
@@ -231,6 +238,11 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
       state = AsyncData(loaded);
       await _pushWidget(loaded);
       await _syncReminderSchedule(loaded);
+      await StatusChangeTracker.persistFromForeground(
+        attendance: loaded.attendance,
+        logs: loaded.logs,
+        announcements: loaded.announcements,
+      );
       ref.invalidate(periodSnapshotProvider);
       return null;
     } catch (_) {
@@ -407,6 +419,13 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
         breakdown.pendingPaidLeaveDays +
         breakdown.unpaidLeaveDays;
 
+    final claimNotice = ClaimWindowNotice.evaluate(
+      periodIndex: currentPeriod.index,
+      claim: claim,
+      readiness: readiness,
+      nowUtc: serverUtc,
+    );
+
     final view = BerandaViewData(
       name: profile.name,
       unit: profile.unitLabel,
@@ -446,6 +465,7 @@ class BerandaNotifier extends AsyncNotifier<BerandaState> {
           )
           .toList(growable: false),
       workdayTicks: snapshot.workdayTicks,
+      claimNotice: claimNotice,
       syncedLabel: 'Diperbarui ${formatTime(nowWib)} WIB',
     );
 
@@ -694,11 +714,35 @@ final periodSnapshotProvider =
   );
 });
 
-/// Pemeriksaan pembaruan aplikasi otomatis saat peluncuran (maks 1x/24 jam).
+/// Pemeriksaan pembaruan aplikasi otomatis saat peluncuran (maks 1x/3 jam).
 final appUpdateProvider = FutureProvider<AppRelease?>((ref) async {
   final result = await AppUpdater.instance.check(manual: false);
   return result.available;
 });
+
+/// Mode tema aplikasi (Ikuti sistem / Terang / Gelap) yang disimpan lokal.
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() {
+    _loadSaved();
+    return ThemeMode.system;
+  }
+
+  Future<void> _loadSaved() async {
+    final saved = await AppSettings.themeMode();
+    if (state != saved) {
+      state = saved;
+    }
+  }
+
+  Future<void> setMode(ThemeMode mode) async {
+    state = mode;
+    await AppSettings.setThemeMode(mode);
+  }
+}
+
+final themeModeProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
 
 extension FirstOrNullX<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
